@@ -23,6 +23,7 @@ from exc_assistant.db.postgres_repo import (
 )
 from exc_assistant.db.sqlite_repo import SQLiteRepository, VersionConflictError, compute_proposal_hash
 from exc_assistant.engine.reconciler import ReconciliationEngine
+from exc_assistant.engine.repair_validator import build_repair_diff
 from exc_assistant.fixtures.custom_cases import (
     PRESETS,
     ExcCustomCaseInput,
@@ -36,7 +37,7 @@ from exc_assistant.models.enums import CaseState, DecisionOutcome
 from exc_assistant.models.labels import CaseBundle, CaseLabel
 from exc_assistant.models.workflow import HumanDecision
 from exc_assistant.paths import DATA_DIR, FRONTEND_DIR, XSD_DIR
-from exc_assistant.tools.executor import UnauthorizedExecutionError, apply_repair_mock
+from exc_assistant.tools.executor import UnauthorizedExecutionError, get_execution_adapter
 from exc_assistant.workflow.checkpointer import SQLiteCheckpointer
 from exc_assistant.workflow.graph import ExceptionWorkflow
 
@@ -558,7 +559,7 @@ def create_app(
 
         if body.outcome in {DecisionOutcome.APPROVE, DecisionOutcome.EDIT}:
             try:
-                exec_rec, replayed = apply_repair_mock(updated, repo)
+                exec_rec, replayed = get_execution_adapter().execute(updated, repo)
             except UnauthorizedExecutionError as exc:
                 return problem_response(403, "unauthorized_execution", "Forbidden", str(exc))
             updated = updated.model_copy(update={"state": CaseState.EXECUTED, "execution": exec_rec})
@@ -587,6 +588,23 @@ def create_app(
     @app.get("/v1/cases/{case_id}/events")
     def get_events(case_id: str, _: Actor = Depends(get_actor)) -> list[dict]:
         return [e.model_dump(mode="json") for e in repo.list_events(case_id)]
+
+    @app.get("/v1/cases/{case_id}/repair-diff")
+    def get_repair_diff(case_id: str, _: Actor = Depends(get_actor)):
+        state = repo.get_case(case_id)
+        if state is None:
+            return problem_response(404, "case_not_found", "Not Found", f"Case {case_id} not found")
+        if state.repair is None or state.evidence_pack is None:
+            return problem_response(404, "no_repair_proposal", "Not Found", f"No repair proposal for case {case_id}")
+        bundle = bundles_by_id.get(case_id)
+        rows = build_repair_diff(state.repair, state.evidence_pack, bundle)
+        return {
+            "case_id": case_id,
+            "version": state.version,
+            "proposal_hash": compute_proposal_hash(state),
+            "template_id": state.repair.template_id.value,
+            "changes": rows,
+        }
 
     @app.get("/v1/cases/{case_id}/artifact")
     def get_artifact(case_id: str, _: Actor = Depends(get_actor)):

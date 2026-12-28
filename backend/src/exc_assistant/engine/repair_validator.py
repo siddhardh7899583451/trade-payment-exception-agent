@@ -161,3 +161,48 @@ def validate_repair_proposal(
         artifact_xml=artifact_xml,
         xsd_valid=xsd_valid,
     )
+
+
+def build_repair_diff(
+    proposal: RepairProposal,
+    pack: EvidencePack,
+    bundle: CaseBundle | None = None,
+) -> list[dict[str, str | None]]:
+    """Build deterministic before/after repair comparison rows grounded in canonical evidence."""
+    canonical: dict[str, str] = {}
+    if bundle and bundle.payment_instructions:
+        inst = bundle.payment_instructions[0]
+        canonical = {
+            "instruction_id": inst.instruction_id,
+            "uetr": inst.uetr,
+            "amount": f"{inst.amount}",
+            "currency": inst.currency,
+            "debtor_name": inst.debtor_name,
+            "creditor_name": inst.creditor_name,
+            "creditor_iban": inst.creditor_iban,
+            "creditor_bic": inst.creditor_bic,
+            "charge_bearer": inst.charge_bearer,
+            "value_date": inst.value_date.isoformat(),
+        }
+
+    evidence_by_ref = {item.ref: item.raw_value for item in pack.items}
+    rows: list[dict[str, str | None]] = []
+    for field_name in sorted(proposal.inputs):
+        bound = proposal.inputs[field_name]
+        original = canonical.get(field_name)
+        if original is None and bound.source_ref in evidence_by_ref:
+            original = evidence_by_ref[bound.source_ref]
+        rows.append(
+            {
+                "field": field_name,
+                "original": original,
+                "proposed": bound.value,
+                "source_ref": bound.source_ref,
+                "reason": (
+                    "unchanged"
+                    if original is not None and original == bound.value
+                    else f"proposed by {proposal.template_id.value}"
+                ),
+            }
+        )
+    return rows
