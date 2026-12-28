@@ -1,0 +1,39 @@
+/* API client — same-origin, Bearer auth, problem+json handling */
+
+const TOKENS = { maker: "dev-maker-token", checker: "dev-checker-token" };
+
+export function tokenFor(role) {
+  return TOKENS[role] || "";
+}
+
+export async function api(path, options = {}) {
+  const role = window.appState && window.appState.role ? window.appState.role : "maker";
+  const headers = { Authorization: `Bearer ${tokenFor(role)}`, ...(options.headers || {}) };
+  if (options.body) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { ...options, headers });
+  let data;
+  try {
+    data = await res.json();
+  } catch (_) {
+    data = { detail: res.statusText };
+  }
+  if (!res.ok) {
+    const err = new Error(data.detail || data.title || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return { data, etag: res.headers.get("ETag") };
+}
+
+export function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+export function fmtLabel(s) {
+  return String(s || "").replace(/_/g, " ");
+}
+export function fmtEur(n) {
+  const num = Number(n);
+  if (Number.isNaN(num)) return String(n ?? "—");
+  return new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(num);
+}

@@ -1,0 +1,48 @@
+name: Trade Payment Exception Agent CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test-and-eval:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: backend/src
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r backend/requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check --config backend/pyproject.toml backend/src backend/tests
+
+      - name: Type check (mypy)
+        run: mypy --config-file backend/pyproject.toml backend/src
+
+      - name: Generate seeded corpus if missing
+        run: |
+          if [ ! -f data/generated/cases.json ]; then
+            python -m exc_assistant.fixtures.cli --seed 42 --out data/generated
+          fi
+
+      - name: Run pytest
+        run: python -m pytest backend/tests -q
+
+      - name: Run deterministic engine gate
+        run: python -m exc_assistant.eval.cli --mode engine --gate
+
+      - name: Run scripted workflow gate
+        run: python -m exc_assistant.eval.cli --mode workflow --llm scripted --gate
+
+      - name: Run robustness gate
+        run: python -m exc_assistant.eval.cli --mode robustness --gate

@@ -1,0 +1,17 @@
+# Core runtime (M0 + M1 + M4 local SQLite + M5 BM25)
+pydantic>=2.7
+lxml>=5.2
+fastapi>=0.111
+uvicorn>=0.30
+httpx>=0.27
+sqlalchemy>=2.0
+rank-bm25>=0.2.2
+
+# Optional for M2/M5 live LLM & LangGraph orchestration
+# langgraph>=0.2
+# litellm>=1.40
+
+# PostgreSQL production-mirror adapter (compose installs this; SQLite remains the zero-Docker default)
+psycopg[binary]>=3.2
+# Optional pgvector Python helper (the mirror schema creates the extension/table via SQL)
+# pgvector>=0.3

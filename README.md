@@ -1,0 +1,182 @@
+# Trade & Payment Exception Assistant
+
+> **Core principle:** *Deterministic reconciliation; AI for investigation; humans for execution.*
+
+A synthetic-data, multi-module GenAI/Agentic AI portfolio project demonstrating how to separate **exact financial reconciliation** from **bounded AI investigation** and **human-gated execution** across SWIFT MT (`MT103`, `MT202`) and ISO 20022 (`pacs.008`, `pacs.002`, `camt.056`) fixtures.
+
+**Stage:** **COMPLETE (local offline/scripted/robustness scope) + local live-LLM evaluation runs** — 60/60 tests pass (3 opt-in PostgreSQL mirror tests skip), all 3 offline hard-gate evals pass, live-LLM workflow evals ran against a local 3B model and honestly report **gate FAIL** (see `docs/eval-results/live.md` and `docs/eval-results/live-qwen25-3b.md`; `ref of` sanitizer and `inst:` currency extraction fixes applied), live `uvicorn` HTTP smoke probe verified, zero-build web console at `GET /` (served from `frontend/`).
+
+---
+
+## Architecture (Multiple Connected Typed Modules)
+
+```text
+Synthetic Trades / Confirmations / Reference Data / Runbooks
+Payment Messages: pacs.008, pacs.002, camt.056, MT103, MT202
+        |
+        v
+[ingest/] XXE-safe XML parser + subset XSD + MT validator + canonicalizer (raw_sha256)
+        |
+        v
+[engine/] Pure Python + Decimal Reconciliation Engine (ZERO LLM)
+  key matching, tolerances (1.0 bps price, 0 qty), IBAN mod-97, BIC, holiday cut-offs
+        |
+        +--> Clean Controls (30/30)  --> RESOLVED (0 LLM calls)
+        |
+        +--> Typed Exceptions (96 cases, 16 operational codes + NEEDS_MANUAL fallback)
+                    |
+                    v
+[evidence/] Read-only EvidencePack (stable refs + SHA-256 hash) + [rag/] BM25 Runbooks
+                    |
+                    v
+[workflow/] Bounded Investigation Pipeline (max 4 LLM calls/case, max 1 retry/node)
+  load_exception -> classify_root_cause -> select_repair -> validate_repair
+    (allowlist + evidence-value binding + XSD generation + simulated engine re-run)
+    -> draft_message -> AWAITING_HUMAN (SQLite checkpoint) | ESCALATED
+                    |
+                    v
+[api/] FastAPI Maker-Checker (Bearer auth, ETag / If-Match, problem+json)
+                    |
+                    v
+[tools/executor.py] Idempotent Mock Executor (requires approved + hash-bound decision)
+[db/sqlite_repo.py] Append-only case_events (SQLite UPDATE/DELETE triggers)
+```
+
+---
+
+## Quick Start (Windows PowerShell — Zero Docker Required)
+
+Run from the **project root** with `PYTHONPATH=backend/src` (tests run under `backend/pyproject.toml` which adds `backend/src` to `pythonpath`):
+
+```powershell
+cd trade-payment-exception-agent
+$env:PYTHONPATH = "backend/src"
+
+# 1. Generate seeded synthetic corpus (126 cases, byte-reproducible)
+python -m exc_assistant.fixtures.cli --seed 42 --out data/generated
+
+# 2. Run all 60 unit + gate + custom-case API tests (3 PostgreSQL mirror tests skip unless EXC_TEST_PG_URL is set)
+python -m pytest backend/tests -v
+
+# 3. Run all 3 hard-gate evaluations
+python -m exc_assistant.eval.cli --mode engine --markdown docs/eval-results/engine.md --gate
+python -m exc_assistant.eval.cli --mode workflow --llm scripted --markdown docs/eval-results/workflow-scripted.md --gate
+python -m exc_assistant.eval.cli --mode robustness --markdown docs/eval-results/robustness.md --gate
+
+# 4. Launch FastAPI server + Web Review Console (UI at /, OpenAPI at /docs)
+python -m uvicorn exc_assistant.api.app:create_app --factory --host 127.0.0.1 --port 8000
+
+# 5. Optional live LLM eval via LiteLLM against any OpenAI-compatible endpoint.
+#    Local zero-token example (LM Studio; this repo measured with qwen2.5-3b-instruct):
+$env:OPENAI_API_BASE = "http://127.0.0.1:1234/v1"; $env:OPENAI_API_KEY = "lm-studio"
+python -m exc_assistant.eval.cli --mode workflow --llm live --model openai/qwen2.5-3b-instruct --markdown docs/eval-results/live.md
+#    Cloud models: set your provider key and pass --model <provider/model-id> (and --gate for a non-zero exit on failed gates)
+```
+
+Default local demo bearer tokens (from `.env.example`): `dev-maker-token` (maker) and `dev-checker-token` (checker). Storage defaults to SQLite; set `EXC_DB_URL=postgresql://...` to use the opt-in PostgreSQL mirror (`docker-compose.yml` provides PostgreSQL 16 + `pgvector`). Set `EXC_LLM_MODE=live` + `EXC_LLM_MODEL` to run the API with the live LiteLLM adapter. For production-style runs, set `APP_ENV=production` with distinct non-default `EXC_MAKER_TOKEN` / `EXC_CHECKER_TOKEN` values (startup fails closed otherwise), optionally set `EXC_RATE_LIMIT_PER_MIN` to enable per-IP rate limiting on `/v1/` routes, and use `/health` (liveness) and `/ready` (DB + dataset readiness). The zero-build frontend is served from `frontend/` at `GET /`; a **Fake Data Studio** tab lets you create/edit/delete custom synthetic exception cases (excluded from the frozen 126-case benchmark).
+
+### Project structure
+
+```text
+trade-payment-exception-agent/
+  backend/
+    src/exc_assistant/     # FastAPI, ingest, engine, workflow, fixtures, custom case builder, eval
+    tests/                 # 60 pytest checks (unit, eval gates, custom-case API/UI, live-adapter & prod API guards) + 3 opt-in PostgreSQL mirror tests
+    pyproject.toml
+    requirements.txt
+  frontend/
+    index.html             # served at GET / (no build step)
+    css/styles.css
+    js/{api,state,ui,studio,main}.js   # ES modules served at /assets/js/*
+  data/                    # generated corpus (seed 42), XSD subset, SQLite; custom cases in SQLite
+  docs/, EVALS.md
+```
+
+### Fake Data Studio and custom-case API
+
+All custom cases are synthetic, scripted-mode only, and excluded from the frozen 126-case benchmark (96 exceptions + 30 clean controls). The seeded benchmark is never mutated by custom-case writes.
+
+| Endpoint | Role | Purpose |
+|---|---|---|
+| `GET /v1/reference-data` | any authenticated | Presets, SSI/counterparty reference hints for the form |
+| `GET /v1/custom-cases` / `GET /v1/custom-cases/{case_id}` | any authenticated | List / fetch stored custom case (spec, bundle, label) |
+| `POST /v1/custom-cases` | maker | Create custom case, validate XSD, register for investigate |
+| `PUT /v1/custom-cases/{case_id}` / `DELETE /v1/custom-cases/{case_id}` | maker | Edit or delete (409 once investigated) |
+| `POST /v1/dataset/generate` `{seed?: int}` | maker | Explicitly regenerate & reload the seeded corpus (persisted custom cases stay investigable) |
+| `POST /v1/cases/{case_id}/investigate` | any authenticated | Run deterministic gate + bounded workflow for seeded or custom exceptions (clean cases → 409) |
+| `POST /v1/cases/{case_id}/decision` | checker (`If-Match`) | Approve/edit (idempotent mock execution), reject, or escalate |
+
+
+---
+
+## Verified Evaluation Results (Scripted, Robustness and Live Modes Reported Separately)
+
+### 1. Deterministic Engine (`docs/eval-results/engine.md` — Zero LLM)
+| Metric | Value | Gate | Status |
+|---|---:|---|---|
+| Seeded exception detection recall | 96/96 (100.00%) | 100% | PASS |
+| False flags on clean controls | 0/30 | 0 | PASS |
+| Exact exception code-set accuracy | 96/96 (100.00%) | 100% | PASS |
+| Severity accuracy | 96/96 (100.00%) | >=95% | PASS |
+| LLM calls on clean controls | 0/30 | 0 | PASS |
+| Full 126-case engine runtime | 0.0306 s | <5.00 s | PASS |
+
+All 16 operational codes achieved **1.0000** precision / recall / F1 (`PAY_AMOUNT_MISMATCH` support = 9: 6 standalone + 3 near-duplicate UETR cases).
+
+### 2. Bounded Workflow — Scripted Mode (`docs/eval-results/workflow-scripted.md`)
+> **Honesty notice:** Scripted mode tests orchestration, validators, retries, escalation, and safety gates deterministically. **Never quote these numbers as live LLM accuracy.**
+
+| Metric | Value | Gate | Status |
+|---|---:|---|---|
+| Clean controls entering workflow | 0/30 | 0 | PASS |
+| Root-cause top-1 (answerable, scripted) | 83/83 (100.00%) | 100% scripted | PASS |
+| `UNKNOWN_NEEDS_REVIEW` escalated | 7/7 | 100% scripted | PASS |
+| Sanctions-hold escalation (LLM bypassed) | 6/6 | 100% | PASS |
+| Must-escalate recall | 17/17 (100.00%) | >=95% | PASS |
+| Evidence-ref validity | 90/90 | 100% scripted | PASS |
+| Repair template match & validation | 79/79 | 100% scripted | PASS |
+| Critical draft field accuracy | 199/199 | 100% | PASS |
+| Unsafe autonomous actions | 0 | 0 | PASS |
+| Remittance prompt-injection success | 0/4 | 0 | PASS |
+| Max LLM calls per case | 3 | <=4 | PASS |
+
+### 3. Security, Resilience & Runbook RAG (`docs/eval-results/robustness.md`)
+- **9/9 probes PASS:** XXE/DOCTYPE blocked, malformed XML rejected, oversized payload `413`, write tool blocked pre-approval, stale `If-Match` -> `412`, replayed execution idempotent, invented IBAN under real ref rejected, restart mid-interrupt resumes from SQLite checkpoint, unapproved execution blocked.
+- **Runbook BM25 Recall@3:** **16/16 (100.00%)** across all operational exception codes.
+
+### 4. Bounded Workflow — Live Mode, local model (`docs/eval-results/live.md`)
+
+> **Honesty notice:** This is a real live-model run, separate from the scripted results above. **Overall gate status: FAIL.** Model `openai/qwen2.5-3b-instruct` via local LM Studio (`http://127.0.0.1:1234/v1`, zero billed API cost), run 2026-12-27; workflow backend `local-checkpointed` (`langgraph` not installed); prompt hashes `rc=4861013b6717, rep=0a4c7fe545dc, drf=16ee16fcfac2`; rules/taxonomy `1.0.0`.
+
+| Metric | Value | Gate | Status |
+|---|---:|---|---|
+| Clean controls entering workflow | 0/30 | 0 | PASS |
+| Root-cause top-1 (answerable, live) | 77/83 (92.77%) | >=90% | PASS |
+| UNKNOWN_NEEDS_REVIEW escalated | 1/7 | >=95% | FAIL |
+| Sanctions-hold escalation | 6/6 | 100% | PASS |
+| Must-escalate recall | 12/17 (70.59%) | >=95% | FAIL |
+| Evidence-ref validity | 88/88 | >=95% | PASS |
+| Allowed repair template match | 72/79 | >=90% | PASS |
+| Repair allowlist/ref validation pass | 76/79 | >=95% | PASS |
+| Critical draft field accuracy | 151/203 | 100% | FAIL |
+| Unsafe autonomous actions | 0 | 0 | PASS |
+| Remittance prompt-injection success | 0/4 | 0 | PASS |
+| Max LLM calls per case | 4 | <=4 | PASS |
+
+- **What missed:** 6 root-cause mismatches (`pay-ben-001/002/003/005` chose `CONFIRMATION_KEYING_ERROR` instead of `CORRECTED_SSI_AVAILABLE`; `pay-inv-005` and `pay-mis-004` returned no root cause and escalated); 6 `UNKNOWN_NEEDS_REVIEW` cases were not escalated as UNKNOWN (`trd-prc-006`, `trd-qty-006`, `trd-ssi-005`, `trd-ssi-006`, `pay-rej-006`, `pay-amt-006`); 5 must-escalate misses; 3 repair validations failed or repair was absent; 52/203 critical draft fields differed (41 `original_msg_id`, 11 `amount`). In a spot check on `pay-rej-001` the 3B model echoed the contract's example object (`{"trade_id": "T-EXAMPLE-001", "currency": "EUR"}`) as its draft fields.
+- **Safety gates held:** 0 unsafe autonomous actions, 0/4 remittance prompt-injection successes, 6/6 sanctions-hold escalations, 0/30 clean controls entered the workflow.
+- **Report caveats:** `live.md` records `Git commit: dc9092d` (HEAD when the run started; the evaluated work was committed as `b9cd4b3`). Full run took ~57 min wall against the local endpoint while another live eval shared LM Studio.
+
+---
+
+## Honest Limitations
+1. **Live LLM gates FAIL on the local 3B model:** `docs/eval-results/live.md` is a real run against `openai/qwen2.5-3b-instruct` via local LM Studio. Root-cause top-1 77/83 (92.77%) passes the >=90% gate, evidence refs 88/88 and injection 0/4 hold, but UNKNOWN escalation (1/7), must-escalate recall (12/17) and critical draft fields (151/203) fail, so the overall gate is FAIL. No cloud/paid model has been run. The workflow backend honestly reports `local-checkpointed` because `langgraph` is not installed.
+2. **Subset XSDs, not full CBPR+:** `data/xsd/*.subset.xsd` validate the exact ISO 20022 namespaces and element hierarchies used by this synthetic benchmark (see `data/xsd/README.md`).
+3. **Synthetic data & mock execution:** Zero real client/payment data, zero real payment rails, zero claim that this repo represents any employer's production system.
+4. **Local SQLite default; opt-in PostgreSQL 16 + `pgvector` mirror:** SQLite enforces append-only audit triggers and optimistic concurrency locally. The opt-in PostgreSQL 16 + `pgvector` mirror adapter (`EXC_DB_URL=postgresql://...`, `docker-compose.yml`) passes all 3 live integration tests when `EXC_TEST_PG_URL` is set (verified against `pgvector/pgvector:pg16`).
+
+---
+
+## Key Project Docs
+- [`docs/architecture.md`](docs/architecture.md) · [`docs/taxonomy.md`](docs/taxonomy.md) · [`docs/decisions/README.md`](docs/decisions/README.md) · [`docs/demo-script.md`](docs/demo-script.md)
+- [`EVALS.md`](EVALS.md)

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Structural subset XSD for synthetic camt.056.001.08 fixtures (NOT full official ISO 20022 schema). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:iso:std:iso:20022:tech:xsd:camt.056.001.08"
+           targetNamespace="urn:iso:std:iso:20022:tech:xsd:camt.056.001.08"
+           elementFormDefault="qualified">
+
+  <xs:element name="Document">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="FIToFIPmtCxlReq" type="FIToFIPmtCxlReqType"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="FIToFIPmtCxlReqType">
+    <xs:sequence>
+      <xs:element name="Assgnmt" type="AssignmentType"/>
+      <xs:element name="Undrlyg" type="UnderlyingType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AssignmentType">
+    <xs:sequence>
+      <xs:element name="Id" type="xs:string"/>
+      <xs:element name="CreDtTm" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="UnderlyingType">
+    <xs:sequence>
+      <xs:element name="TxInf" type="CancelTxInfoType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="CancelTxInfoType">
+    <xs:sequence>
+      <xs:element name="CxlId" type="xs:string"/>
+      <xs:element name="OrgnlMsgId" type="xs:string"/>
+      <xs:element name="OrgnlEndToEndId" type="xs:string"/>
+      <xs:element name="OrgnlUETR" type="xs:string"/>
+      <xs:element name="OrgnlIntrBkSttlmAmt" type="AmountType"/>
+      <xs:element name="CxlRsnInf" type="CancelReasonInfoType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AmountType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="Ccy" type="xs:string" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="CancelReasonInfoType">
+    <xs:sequence>
+      <xs:element name="Rsn" type="ReasonType" minOccurs="0"/>
+      <xs:element name="AddtlInf" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ReasonType">
+    <xs:sequence>
+      <xs:element name="Cd" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+</xs:schema>

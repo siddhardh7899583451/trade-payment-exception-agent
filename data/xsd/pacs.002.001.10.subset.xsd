@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Structural subset XSD for synthetic pacs.002.001.10 fixtures (NOT full official ISO 20022 schema). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10"
+           targetNamespace="urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10"
+           elementFormDefault="qualified">
+
+  <xs:element name="Document">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="FIToFIPmtStsRpt" type="FIToFIPmtStsRptType"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="FIToFIPmtStsRptType">
+    <xs:sequence>
+      <xs:element name="GrpHdr" type="GroupHeaderType"/>
+      <xs:element name="TxInfAndSts" type="TxInfAndStsType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="GroupHeaderType">
+    <xs:sequence>
+      <xs:element name="MsgId" type="xs:string"/>
+      <xs:element name="CreDtTm" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="TxInfAndStsType">
+    <xs:sequence>
+      <xs:element name="OrgnlEndToEndId" type="xs:string"/>
+      <xs:element name="OrgnlUETR" type="xs:string"/>
+      <xs:element name="TxSts" type="xs:string"/>
+      <xs:element name="StsRsnInf" type="StatusReasonInfoType" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="OrgnlMsgId" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="StatusReasonInfoType">
+    <xs:sequence>
+      <xs:element name="Rsn" type="ReasonType" minOccurs="0"/>
+      <xs:element name="AddtlInf" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ReasonType">
+    <xs:sequence>
+      <xs:element name="Cd" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+</xs:schema>

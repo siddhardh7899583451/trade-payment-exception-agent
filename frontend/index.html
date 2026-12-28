@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trade &amp; Payment Exception Console</title>
+  <link rel="stylesheet" href="/assets/css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">€</div>
+        <div>
+          <h1>Payment Exception Console</h1>
+          <small>SWIFT MT &amp; ISO 20022 · Deterministic reconciliation · Mock executor</small>
+        </div>
+      </div>
+      <div class="role-switch" role="group" aria-label="Active role">
+        <button class="role-btn active" data-role="maker" id="roleMaker">Maker</button>
+        <button class="role-btn" data-role="checker" id="roleChecker">Checker</button>
+      </div>
+      <button class="btn" id="ingestBtn">Reconcile Batch (126 Cases)</button>
+      <nav class="top-links" id="topNav">
+        <a class="top-link" href="#workspace" data-tab="workspace">Workspace</a>
+        <a class="top-link" href="#studio" data-tab="studio">Fake Data Studio</a>
+        <a class="top-link" href="/docs" target="_blank" rel="noopener">API Docs &rarr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="kpi-grid" aria-label="Batch metrics">
+      <div class="kpi">
+        <div class="kpi-label">Total Batch Cases</div>
+        <div class="kpi-value" id="kpiTotal">—</div>
+        <div class="kpi-sub">Click “Reconcile Batch” to run</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Clean Controls</div>
+        <div class="kpi-value" id="kpiClean" style="color:var(--ok)">—</div>
+        <div class="kpi-sub">Resolved with 0 LLM calls</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Exceptions Queued</div>
+        <div class="kpi-value" id="kpiExc" style="color:var(--warn)">—</div>
+        <div class="kpi-sub">Prioritized by severity &amp; value</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Batch Runtime</div>
+        <div class="kpi-value" id="kpiTime" style="color:var(--accent)">—</div>
+        <div class="kpi-sub" id="kpiBackend">Deterministic engine ready</div>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <h2 style="margin:0">Exception Queue</h2>
+          <button class="btn secondary sm" id="refreshBtn">Refresh</button>
+        </div>
+        <input type="text" id="queueSearch" placeholder="Search case ID or code…" style="margin-top:10px">
+        <div class="chips" id="sevFilters">
+          <button class="chip active" data-sev="">All</button>
+          <button class="chip" data-sev="CRITICAL">Critical</button>
+          <button class="chip" data-sev="HIGH">High</button>
+          <button class="chip" data-sev="MEDIUM">Medium</button>
+          <button class="chip" data-sev="LOW">Low</button>
+          <button class="chip" data-cat="trade" style="margin-left:8px">Trade</button>
+          <button class="chip" data-cat="payment" style="margin-left:8px">Payment</button>
+        </div>
+        <div id="queueList" class="queue-list">
+          <div class="muted" style="padding:14px 4px;text-align:center">No exceptions loaded yet. Click <strong>Reconcile Batch</strong> to start.</div>
+        </div>
+      </aside>
+
+      <section class="card" id="detailCard">
+        <div class="empty">
+          <div class="empty-icon">⚡</div>
+          <h3>Select an exception to investigate</h3>
+          <p class="muted" style="max-width:440px;margin:0 auto">Run batch reconciliation to separate clean controls from exceptions, then click any exception to inspect its root cause, repair validation, ISO 20022 XML artifact, and audit trail.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Fake Data Studio -->
+    <section id="studioPanel" class="studio-panel" style="display:none">
+      <div class="studio-header">
+        <h2>Fake Data Studio</h2>
+        <p class="muted">Create synthetic Trade &amp; Payment exception cases only. All data is scripted, marked SPECIMEN, and excluded from frozen benchmark counts (126 cases).</p>
+      </div>
+
+      <div class="workspace">
+        <aside class="stack">
+          <section class="card">
+            <h2>Generate Seeded Corpus</h2>
+            <div class="muted">Regenerates the 126-case frozen benchmark corpus deterministically (seed 42 default).</div>
+            <label class="field-label" for="studioSeed">Seed</label>
+            <input type="number" id="studioSeed" value="42" min="0">
+            <button class="btn full" id="genCorpusBtn">Generate Seeded Corpus</button>
+            <div class="notice warn" style="margin-top:10px">
+              <strong>Explicit action.</strong> This overwrites <code>data/generated/cases.json</code> (+ labels/manifest) and reloads in-memory registries. Benchmark counts (126/96/30) are preserved.
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px">Custom Cases
+              <button class="btn secondary sm" id="refreshCustomBtn">Refresh</button>
+            </h2>
+            <div id="customList" class="queue-list">
+              <div class="muted" style="padding:14px 4px;text-align:center">Loading custom cases&hellip;</div>
+            </div>
+          </section>
+        </aside>
+
+        <section class="card" id="studioDetail">
+          <div class="empty">
+            <div class="empty-icon">🧪</div>
+            <h3>Create or edit a custom synthetic exception case</h3>
+            <p class="muted">Choose case type and scenario preset, fill editable trade/payment fields. Wire messages are generated and XSD-validated.</p>
+          </div>
+        </section>
+      </div>
+
+      <div id="studioForm" style="display:none;margin-top:18px">
+        <div class="card">
+          <h2 id="studioFormTitle">Create Custom Case</h2>
+          <form id="studioFormEl">
+            <input type="hidden" id="studioCaseId">
+            <div class="field-row">
+              <div>
+                <label class="field-label" for="studioCaseType">Case type</label>
+                <select id="studioCaseType">
+                  <option value="trade">Trade</option>
+                  <option value="payment">Payment</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="studioScenario">Scenario preset</label>
+                <select id="studioScenario"></select>
+              </div>
+            </div>
+            <div id="studioScenarioNote" class="muted" style="margin-top:6px"></div>
+            <label class="field-label" for="studioLabel">Label</label>
+            <input type="text" id="studioLabel" placeholder="Optional custom label">
+            <div class="field-grid" id="studioTradeFields">
+              <div><label class="field-label" for="studioTradeId">Trade ID</label><input type="text" id="studioTradeId" value="T-CUSTOM-001"></div>
+              <div><label class="field-label" for="studioUti">UTI</label><input type="text" id="studioUti" value="UTI-CUSTOM-001"></div>
+              <div><label class="field-label" for="studioInstrument">Instrument</label><input type="text" id="studioInstrument" value="DE0007164600"></div>
+              <div><label class="field-label" for="studioSide">Side</label><select id="studioSide"><option>BUY</option><option>SELL</option></select></div>
+              <div><label class="field-label" for="studioQuantity">Quantity</label><input type="text" id="studioQuantity" value="1000"></div>
+              <div><label class="field-label" for="studioPrice">Price</label><input type="text" id="studioPrice" value="42.50"></div>
+              <div><label class="field-label" for="studioCcy">Currency</label><input type="text" id="studioCcy" value="EUR"></div>
+              <div><label class="field-label" for="studioTradeDate">Trade date</label><input type="text" id="studioTradeDate" value="2026-10-05"></div>
+              <div><label class="field-label" for="studioSettleDate">Settlement date</label><input type="text" id="studioSettleDate" value="2026-10-07"></div>
+              <div><label class="field-label" for="studioCounterparty">Counterparty</label><input type="text" id="studioCounterparty" value="CP-ALPHA"></div>
+              <div><label class="field-label" for="studioConfPrice">Confirmation price</label><input type="text" id="studioConfPrice" placeholder="optional"></div>
+              <div><label class="field-label" for="studioConfQty">Confirmation quantity</label><input type="text" id="studioConfQty" placeholder="optional"></div>
+              <div><label class="field-label" for="studioConfSettle">Confirmation settle date</label><input type="text" id="studioConfSettle" placeholder="optional"></div>
+            </div>
+            <div class="field-grid" id="studioPayFields" style="display:none">
+              <div><label class="field-label" for="studioInstId">Instruction ID</label><input type="text" id="studioInstId" value="PI-CUSTOM-001"></div>
+              <div><label class="field-label" for="studioAmount">Amount</label><input type="text" id="studioAmount" value="12500.00"></div>
+              <div><label class="field-label" for="studioPayCcy">Currency</label><input type="text" id="studioPayCcy" value="EUR"></div>
+              <div><label class="field-label" for="studioCreditorName">Creditor name</label><input type="text" id="studioCreditorName" value="Alpha Capital Markets GmbH"></div>
+              <div><label class="field-label" for="studioCreditorIban">Creditor IBAN</label><input type="text" id="studioCreditorIban" value="DE89500105175407324931"></div>
+              <div><label class="field-label" for="studioCreditorBic">Creditor BIC</label><input type="text" id="studioCreditorBic" value="ALPHDEFFXXX"></div>
+              <div><label class="field-label" for="studioChargeBearer">Charge bearer</label><select id="studioChargeBearer"><option>SHAR</option><option>DEBT</option><option>CRED</option><option>SLEV</option></select></div>
+              <div><label class="field-label" for="studioValueDate">Value date</label><input type="text" id="studioValueDate" value="2026-10-07"></div>
+              <div><label class="field-label" for="studioScreening">Screening status</label><select id="studioScreening"><option>CLEAR</option><option>HOLD</option></select></div>
+              <div><label class="field-label" for="studioPurpose">Purpose code</label><input type="text" id="studioPurpose" value="TRAD"></div>
+            </div>
+            <div id="studioPreview" class="notice" style="margin-top:10px"></div>
+            <div class="decision-actions" style="margin-top:14px">
+              <button class="btn" id="studioCreateBtn">Create Custom Case</button>
+              <button class="btn secondary" id="studioUpdateBtn" style="display:none">Update Custom Case</button>
+              <button class="btn secondary" id="studioCancelBtn" style="display:none">Cancel</button>
+              <button class="btn reject" id="studioDeleteBtn" style="display:none;float:right">Delete</button>
+            </div>
+          </form>
+        </div>
+        <div id="studioCreated" class="card" style="margin-top:14px;display:none">
+          <h2>Created</h2>
+          <div id="studioCreatedMeta" class="muted"></div>
+          <div id="studioCreatedMsgs" class="doc-grid"></div>
+          <div class="decision-actions" style="margin-top:10px">
+            <button class="btn info" id="studioInvestigateBtn">Investigate Case</button>
+            <button class="btn secondary" id="studioEditBtn">Edit This Case</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/assets/js/api.js"></script>
+  <script type="module" src="/assets/js/state.js"></script>
+  <script type="module" src="/assets/js/ui.js"></script>
+  <script type="module" src="/assets/js/studio.js"></script>
+  <script type="module" src="/assets/js/main.js"></script>
+</body>
+</html>

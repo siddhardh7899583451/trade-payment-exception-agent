@@ -1,0 +1,29 @@
+# Optional production-mirror Docker Compose (PostgreSQL 16 + pgvector + FastAPI).
+# Note: Local execution works with zero Docker using SQLite + rank_bm25 (see README.md).
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: exc_assistant
+      POSTGRES_USER: exc_user
+      POSTGRES_PASSWORD: exc_dev_password
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U exc_user -d exc_assistant"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    environment:
+      EXC_ENV: docker
+      EXC_DB_URL: postgresql://exc_user:exc_dev_password@postgres:5432/exc_assistant
+      EXC_LLM_MODE: scripted
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
