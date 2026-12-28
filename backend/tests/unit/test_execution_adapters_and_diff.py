@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-
 from exc_assistant.db.sqlite_repo import SQLiteRepository, compute_proposal_hash
 from exc_assistant.engine.repair_validator import build_repair_diff
 from exc_assistant.models.enums import CaseState, DecisionOutcome, RepairTemplateId
