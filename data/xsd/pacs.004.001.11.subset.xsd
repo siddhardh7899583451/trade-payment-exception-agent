@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Structural subset XSD for synthetic pacs.004.001.11 fixtures (NOT full official ISO 20022 schema). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.004.001.11"
+           targetNamespace="urn:iso:std:iso:20022:tech:xsd:pacs.004.001.11"
+           elementFormDefault="qualified">
+
+  <xs:element name="Document">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="PmtRtr" type="PaymentReturnType"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="PaymentReturnType">
+    <xs:sequence>
+      <xs:element name="GrpHdr" type="GroupHeaderType"/>
+      <xs:element name="TxInf" type="TransactionReturnType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="GroupHeaderType">
+    <xs:sequence>
+      <xs:element name="MsgId" type="xs:string"/>
+      <xs:element name="CreDtTm" type="xs:string"/>
+      <xs:element name="NbOfTxs" type="xs:string"/>
+      <xs:element name="SttlmInf" type="SettlementInfoType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="SettlementInfoType">
+    <xs:sequence>
+      <xs:element name="SttlmMtd" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="TransactionReturnType">
+    <xs:sequence>
+      <xs:element name="RtrId" type="xs:string"/>
+      <xs:element name="OrgnlGrpInf" type="OriginalGroupInfoType"/>
+      <xs:element name="OrgnlEndToEndId" type="xs:string" minOccurs="0"/>
+      <xs:element name="OrgnlUETR" type="xs:string" minOccurs="0"/>
+      <xs:element name="RtrdIntrBkSttlmAmt" type="AmountType"/>
+      <xs:element name="IntrBkSttlmDt" type="xs:string" minOccurs="0"/>
+      <xs:element name="RtrRsnInf" type="ReturnReasonInfoType" minOccurs="0"/>
+      <xs:element name="Dbtr" type="PartyType" minOccurs="0"/>
+      <xs:element name="Cdtr" type="PartyType" minOccurs="0"/>
+      <xs:element name="CdtrAgt" type="AgentType" minOccurs="0"/>
+      <xs:element name="CdtrAcct" type="AccountType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="OriginalGroupInfoType">
+    <xs:sequence>
+      <xs:element name="OrgnlMsgId" type="xs:string"/>
+      <xs:element name="OrgnlMsgNmId" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ReturnReasonInfoType">
+    <xs:sequence>
+      <xs:element name="Rsn" type="ReasonType" minOccurs="0"/>
+      <xs:element name="AddtlInf" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ReasonType">
+    <xs:sequence>
+      <xs:element name="Cd" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AmountType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="Ccy" type="xs:string" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="PartyType">
+    <xs:sequence>
+      <xs:element name="Nm" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AgentType">
+    <xs:sequence>
+      <xs:element name="FinInstnId" type="FinInstnIdType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FinInstnIdType">
+    <xs:sequence>
+      <xs:element name="BICFI" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AccountType">
+    <xs:sequence>
+      <xs:element name="Id" type="AccountIdType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AccountIdType">
+    <xs:sequence>
+      <xs:element name="IBAN" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+</xs:schema>

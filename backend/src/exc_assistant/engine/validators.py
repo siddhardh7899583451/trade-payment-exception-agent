@@ -21,6 +21,10 @@ IBAN_LENGTHS: dict[str, int] = {
 _BIC_RE = re.compile(r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
 _ISO_4217 = frozenset({"EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "CAD"})
 _LEI_RE = re.compile(r"^[A-Z0-9]{18}\d{2}$")
+_UETR_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
 
 
 def normalize_name(name: str, *, strip_diacritics: bool = True) -> str:
@@ -83,6 +87,13 @@ def is_valid_lei(lei: str | None) -> bool:
     if not lei:
         return False
     return bool(_LEI_RE.match(lei.strip().upper()))
+
+
+def is_valid_uetr(uetr: str | None) -> bool:
+    """Validate UUIDv4-style Unique End-to-end Transaction Reference (UETR) format."""
+    if not uetr:
+        return False
+    return bool(_UETR_RE.fullmatch(uetr.strip()))
 
 
 def price_diff_bps(expected: Decimal, actual: Decimal) -> Decimal:

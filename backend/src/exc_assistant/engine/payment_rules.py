@@ -125,7 +125,7 @@ def evaluate_payment_case(
         for msg in outgoing:
             # 4a. Missing mandatory business fields
             missing: list[str] = []
-            if not msg.creditor_name:
+            if not msg.creditor_name and msg.msg_type != MessageType.MT202:
                 missing.append("creditor_name")
             if not msg.creditor_iban and msg.msg_type != MessageType.MT202:
                 missing.append("creditor_iban")

@@ -8,7 +8,7 @@ from decimal import Decimal
 from exc_assistant.models.enums import ChargeBearer, MessageType
 from exc_assistant.models.payment import PaymentMessage
 
-_FIELD_RE = re.compile(r"^:(\d{2}[A-Z]?):(.*)$")
+_FIELD_RE = re.compile(r"^:(\d{2,3}[A-Z]?):(.*)$")
 _TAG_32A_RE = re.compile(r"^(\d{6})([A-Z]{3})(\d+(?:,\d{1,2})?)$")
 
 MT_TO_ISO_CHARGE_BEARER: dict[str, ChargeBearer] = {

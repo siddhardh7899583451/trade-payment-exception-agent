@@ -4,7 +4,7 @@
 
 A synthetic-data, multi-module GenAI/Agentic AI portfolio project demonstrating how to separate **exact financial reconciliation** from **bounded AI investigation** and **human-gated execution** across SWIFT MT (`MT103`, `MT202`) and ISO 20022 (`pacs.008`, `pacs.002`, `camt.056`) fixtures.
 
-**Stage:** **COMPLETE (local offline/scripted/robustness scope) + local live-LLM evaluation runs** — 60/60 tests pass (3 opt-in PostgreSQL mirror tests skip), all 3 offline hard-gate evals pass, live-LLM workflow evals ran against a local 3B model and honestly report **gate FAIL** (see `docs/eval-results/live.md` and `docs/eval-results/live-qwen25-3b.md`; `ref of` sanitizer and `inst:` currency extraction fixes applied), live `uvicorn` HTTP smoke probe verified, zero-build web console at `GET /` (served from `frontend/`).
+**Stage:** **COMPLETE (local offline/scripted/robustness scope) + local live-LLM evaluation runs** — 94/94 tests pass (3 opt-in PostgreSQL mirror tests skip), all 3 offline hard-gate evals pass, live-LLM workflow evals ran against a local 3B model and honestly report **gate FAIL** (see `docs/eval-results/live.md` and `docs/eval-results/live-qwen25-3b.md`; `ref of` sanitizer and `inst:` currency extraction fixes applied), live `uvicorn` HTTP smoke probe verified, zero-build web console at `GET /` (served from `frontend/`).
 
 ---
 
@@ -12,10 +12,10 @@ A synthetic-data, multi-module GenAI/Agentic AI portfolio project demonstrating 
 
 ```text
 Synthetic Trades / Confirmations / Reference Data / Runbooks
-Payment Messages: pacs.008, pacs.002, camt.056, MT103, MT202
+Payment Messages: pacs.008, pacs.002, camt.056, pacs.004, MT103, MT202
         |
         v
-[ingest/] XXE-safe XML parser + subset XSD + MT validator + canonicalizer (raw_sha256)
+[ingest/] XXE-safe XML parser + strict namespace/currency/amount validation + subset XSD + MT validator + canonicalizer (raw_sha256)
         |
         v
 [engine/] Pure Python + Decimal Reconciliation Engine (ZERO LLM)
@@ -55,7 +55,7 @@ $env:PYTHONPATH = "backend/src"
 # 1. Generate seeded synthetic corpus (126 cases, byte-reproducible)
 python -m exc_assistant.fixtures.cli --seed 42 --out data/generated
 
-# 2. Run all 60 unit + gate + custom-case API tests (3 PostgreSQL mirror tests skip unless EXC_TEST_PG_URL is set)
+# 2. Run all 94 unit + gate + custom-case + Phase 2 regression tests (3 PostgreSQL mirror tests skip unless EXC_TEST_PG_URL is set)
 python -m pytest backend/tests -v
 
 # 3. Run all 3 hard-gate evaluations
@@ -81,7 +81,7 @@ Default local demo bearer tokens (from `.env.example`): `dev-maker-token` (maker
 trade-payment-exception-agent/
   backend/
     src/exc_assistant/     # FastAPI, ingest, engine, workflow, fixtures, custom case builder, eval
-    tests/                 # 60 pytest checks (unit, eval gates, custom-case API/UI, live-adapter & prod API guards) + 3 opt-in PostgreSQL mirror tests
+    tests/                 # 94 pytest checks (unit, eval gates, custom-case API/UI, live-adapter & prod API guards, repair-diff, ISO 20022 hardening, findings) + 3 opt-in PostgreSQL mirror tests
     pyproject.toml
     requirements.txt
   frontend/
@@ -104,7 +104,14 @@ All custom cases are synthetic, scripted-mode only, and excluded from the frozen
 | `PUT /v1/custom-cases/{case_id}` / `DELETE /v1/custom-cases/{case_id}` | maker | Edit or delete (409 once investigated) |
 | `POST /v1/dataset/generate` `{seed?: int}` | maker | Explicitly regenerate & reload the seeded corpus (persisted custom cases stay investigable) |
 | `POST /v1/cases/{case_id}/investigate` | any authenticated | Run deterministic gate + bounded workflow for seeded or custom exceptions (clean cases → 409) |
-| `POST /v1/cases/{case_id}/decision` | checker (`If-Match`) | Approve/edit (idempotent mock execution), reject, or escalate |
+| `GET /v1/cases/{case_id}/repair-diff` | any authenticated | Proposal-hash-bound before/after repair diff (`case_id`, `version`, `proposal_hash`, `template_id`, `changes`); 404 if no proposal |
+| `POST /v1/cases/{case_id}/decision` | checker (`If-Match`) | Approve/edit (idempotent simulated execution), reject, or escalate |
+
+### Execution adapters, ISO 20022 validation, and investigation transparency
+
+- **`ExecutionAdapter` modes (`tools/executor.py`):** `mock` (default, `APPLIED_MOCK`), `sandbox` (`SANDBOX_SIMULATED`), and a disabled-by-default `production` placeholder. All non-production adapters are **simulated** and never touch real payment rails; production is blocked with `403` unless `EXC_ENABLE_PROD_EXECUTION=true` is set explicitly, and even then no live rail integration exists in this portfolio build.
+- **Strict ISO 20022 checks:** exact namespace/root validation for `pacs.008`, `pacs.002`, `camt.056`, and `pacs.004` (payment return); strict `Decimal` amount validation rejecting negative/zero/non-finite/excess-precision amounts against ISO 4217 minor units; engine-layer UUIDv4 UETR format checks; duplicate message-ID detection and cross-message consistency checks (`original_msg_id` presence and UETR agreement) with deterministic `NEEDS_MANUAL` findings.
+- **Structured findings:** `MatchResult.findings` carries deterministic `InvestigationFinding` records (`matched`, `mismatched`, `missing_evidence`, `evidence_refs`, `reason_code`, `confidence`) without altering existing exception codes or eval-gate thresholds.
 
 
 ---

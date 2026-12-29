@@ -20,6 +20,7 @@ class MessageType(StrEnum):
     PACS_008 = "pacs.008"
     PACS_002 = "pacs.002"
     CAMT_056 = "camt.056"
+    PACS_004 = "pacs.004"
     MT103 = "MT103"
     MT202 = "MT202"
 
@@ -126,3 +127,41 @@ class DecisionOutcome(StrEnum):
     EDIT = "edit"
     REJECT = "reject"
     ESCALATE = "escalate"
+
+
+class FindingStatus(StrEnum):
+    """Deterministic investigation finding status (transparency metadata only)."""
+
+    MATCHED = "matched"
+    MISMATCHED = "mismatched"
+    MISSING_EVIDENCE = "missing_evidence"
+    INFO = "info"
+
+
+class ReconciliationReasonCode(StrEnum):
+    """Stable machine-readable reason codes attached to investigation findings."""
+
+    EXACT_MATCH = "EXACT_MATCH"
+    WITHIN_TOLERANCE = "WITHIN_TOLERANCE"
+    OUTSIDE_TOLERANCE = "OUTSIDE_TOLERANCE"
+    FIELD_MATCH = "FIELD_MATCH"
+    FIELD_MISMATCH = "FIELD_MISMATCH"
+    CURRENCY_MISMATCH = "CURRENCY_MISMATCH"
+    AMOUNT_MISMATCH = "AMOUNT_MISMATCH"
+    DATE_MISMATCH = "DATE_MISMATCH"
+    DATE_WINDOW_EXPIRED = "DATE_WINDOW_EXPIRED"
+    MISSING_CONFIRMATION = "MISSING_CONFIRMATION"
+    MISSING_FIELD = "MISSING_FIELD"
+    MISSING_EVIDENCE = "MISSING_EVIDENCE"
+    DUPLICATE_DETECTED = "DUPLICATE_DETECTED"
+    PAYMENT_REJECTED = "PAYMENT_REJECTED"
+    INVALID_FORMAT = "INVALID_FORMAT"
+    SCREENING_HOLD = "SCREENING_HOLD"
+    CUTOFF_MISSED = "CUTOFF_MISSED"
+    CHARGE_BEARER_MISMATCH = "CHARGE_BEARER_MISMATCH"
+    BENEFICIARY_MISMATCH = "BENEFICIARY_MISMATCH"
+    SSI_MISMATCH = "SSI_MISMATCH"
+    UETR_INVALID = "UETR_INVALID"
+    DUPLICATE_MESSAGE_ID = "DUPLICATE_MESSAGE_ID"
+    ORIGINAL_MESSAGE_MISSING = "ORIGINAL_MESSAGE_MISSING"
+    UETR_INCONSISTENT = "UETR_INCONSISTENT"

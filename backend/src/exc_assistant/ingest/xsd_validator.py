@@ -20,6 +20,10 @@ SCHEMA_FILES: dict[str, tuple[str, str]] = {
         "camt.056.001.08.subset.xsd",
         "urn:iso:std:iso:20022:tech:xsd:camt.056.001.08",
     ),
+    "pacs.004": (
+        "pacs.004.001.11.subset.xsd",
+        "urn:iso:std:iso:20022:tech:xsd:pacs.004.001.11",
+    ),
 }
 
 
@@ -61,12 +65,22 @@ class XsdValidator:
                 valid=False, msg_type=msg_type, schema_file=filename, errors=(str(exc),)
             )
 
-        if f"{{{expected_ns}}}" not in root.tag:
+        if not isinstance(root.tag, str):
             return XsdValidationResult(
                 valid=False,
                 msg_type=msg_type,
                 schema_file=filename,
-                errors=(f"Namespace mismatch: expected {expected_ns}, got root {root.tag}",),
+                errors=("Invalid ISO 20022 document root",),
+            )
+        qname = etree.QName(root)
+        if qname.namespace != expected_ns or qname.localname != "Document":
+            return XsdValidationResult(
+                valid=False,
+                msg_type=msg_type,
+                schema_file=filename,
+                errors=(
+                    f"Namespace mismatch: expected {{{expected_ns}}}Document, got root {root.tag}",
+                ),
             )
 
         if schema.validate(root):

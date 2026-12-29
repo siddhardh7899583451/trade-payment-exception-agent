@@ -5,7 +5,13 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from exc_assistant.models.enums import Category, ExceptionCode, Severity
+from exc_assistant.models.enums import (
+    Category,
+    ExceptionCode,
+    FindingStatus,
+    ReconciliationReasonCode,
+    Severity,
+)
 
 
 class EvidenceRefItem(BaseModel):
@@ -17,6 +23,23 @@ class EvidenceRefItem(BaseModel):
     field: str
     raw_value: str
     description: str = ""
+
+
+class InvestigationFinding(BaseModel):
+    """Deterministic transparency record: what matched, mismatched, or was missing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rule_id: str
+    category: Category
+    status: FindingStatus
+    reason_code: ReconciliationReasonCode
+    summary: str
+    matched: tuple[str, ...] = Field(default_factory=tuple)
+    mismatched: tuple[str, ...] = Field(default_factory=tuple)
+    missing_evidence: tuple[str, ...] = Field(default_factory=tuple)
+    evidence_refs: tuple[EvidenceRefItem, ...] = Field(default_factory=tuple)
+    confidence: Decimal = Decimal("1.00")
 
 
 class ExceptionRecord(BaseModel):
@@ -47,6 +70,8 @@ class MatchResult(BaseModel):
     matched: bool
     exceptions: tuple[ExceptionRecord, ...] = Field(default_factory=tuple)
     llm_required: bool = False  # Always False for clean controls
+    findings: tuple[InvestigationFinding, ...] = Field(default_factory=tuple)
+    confidence: Decimal = Decimal("1.00")
 
     @property
     def exception_codes(self) -> tuple[ExceptionCode, ...]:

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from exc_assistant.config.priority import DEFAULT_PRIORITY_CONFIG, PriorityConfig
 from exc_assistant.config.tolerances import DEFAULT_TOLERANCE_CONFIG, ToleranceConfig
+from exc_assistant.engine.findings import build_investigation_findings
+from exc_assistant.engine.integrity import validate_case_integrity
 from exc_assistant.engine.payment_rules import evaluate_payment_case
 from exc_assistant.engine.trade_rules import evaluate_trade_case
 from exc_assistant.ingest.canonicalizer import canonicalize_attachments
@@ -15,10 +17,12 @@ from exc_assistant.models.enums import ExceptionCode, Severity
 from exc_assistant.models.exception import (
     EvidenceRefItem,
     ExceptionRecord,
+    InvestigationFinding,
     MatchResult,
     ReconciliationSummary,
 )
 from exc_assistant.models.labels import CaseBundle
+from exc_assistant.models.payment import PaymentMessage
 from exc_assistant.models.reference import ReferenceData
 
 
@@ -37,6 +41,8 @@ class ReconciliationEngine:
 
     def reconcile_case(self, bundle: CaseBundle, ref_data: ReferenceData) -> MatchResult:
         exceptions: list[ExceptionRecord] = []
+        messages: list[PaymentMessage] = []
+        integrity_findings: tuple[InvestigationFinding, ...] = ()
 
         if bundle.trades:
             exceptions.extend(
@@ -80,6 +86,25 @@ class ReconciliationEngine:
                             taxonomy_version=self._pri.taxonomy_version,
                         )
                     )
+            integrity_findings = validate_case_integrity(bundle, messages)
+            for i, finding in enumerate(integrity_findings, start=1):
+                exceptions.append(
+                    ExceptionRecord(
+                        exception_id=f"{bundle.case_id}-INT-{i:02d}",
+                        case_id=bundle.case_id,
+                        category=bundle.category,
+                        code=ExceptionCode.NEEDS_MANUAL,
+                        severity=Severity.HIGH,
+                        priority_score=50,
+                        eur_equivalent=Decimal("0.00"),
+                        hours_to_cutoff=Decimal("0.00"),
+                        summary=f"[{finding.reason_code.value}] {finding.summary}",
+                        evidence_refs=finding.evidence_refs,
+                        detected_at=bundle.reference_now,
+                        rules_version=self._tol.rules_version,
+                        taxonomy_version=self._pri.taxonomy_version,
+                    )
+                )
             if bundle.payment_instructions:
                 exceptions.extend(
                     evaluate_payment_case(
@@ -94,6 +119,14 @@ class ReconciliationEngine:
                     )
                 )
 
+        findings = build_investigation_findings(
+            bundle,
+            messages,
+            ref_data,
+            self._tol,
+            integrity_findings=integrity_findings,
+        )
+        confidence = min((f.confidence for f in findings), default=Decimal("1.00"))
         matched = len(exceptions) == 0
         return MatchResult(
             case_id=bundle.case_id,
@@ -101,6 +134,8 @@ class ReconciliationEngine:
             matched=matched,
             exceptions=tuple(exceptions),
             llm_required=not matched,
+            findings=findings,
+            confidence=confidence,
         )
 
     def reconcile_batch(
