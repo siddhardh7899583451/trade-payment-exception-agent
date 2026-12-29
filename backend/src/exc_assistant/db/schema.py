@@ -42,7 +42,9 @@ CREATE TABLE IF NOT EXISTS case_events (
     payload_json TEXT NOT NULL,
     model_version TEXT,
     prompt_version TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    event_hash TEXT,
+    prev_hash TEXT
 );
 
 CREATE TRIGGER IF NOT EXISTS trg_case_events_no_update

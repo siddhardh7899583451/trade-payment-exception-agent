@@ -45,11 +45,56 @@ class SQLiteRepository:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA busy_timeout=10000;")
             conn.executescript(SQLITE_SCHEMA_SQL)
+            self._ensure_hash_chain_columns(conn)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self._db_path), timeout=10)
         conn.execute("PRAGMA busy_timeout=10000;")
         return conn
+
+    @staticmethod
+    def _ensure_hash_chain_columns(conn: sqlite3.Connection) -> None:
+        """Additive migration: existing SQLite files upgrade seamlessly (nullable columns)."""
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(case_events)").fetchall()}
+        if "event_hash" not in existing:
+            conn.execute("ALTER TABLE case_events ADD COLUMN event_hash TEXT")
+        if "prev_hash" not in existing:
+            conn.execute("ALTER TABLE case_events ADD COLUMN prev_hash TEXT")
+
+    @staticmethod
+    def _event_canonical_bytes(
+        case_id: str,
+        event_type: str,
+        actor: str,
+        payload: dict[str, Any] | None,
+        model_version: str | None,
+        prompt_version: str | None,
+        created_at: str,
+    ) -> bytes:
+        obj = {
+            "actor": actor,
+            "case_id": case_id,
+            "created_at": created_at,
+            "event_type": event_type,
+            "model_version": model_version,
+            "payload": payload or {},
+            "prompt_version": prompt_version,
+        }
+        return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    @classmethod
+    def compute_event_hash(
+        cls,
+        case_id: str,
+        event_type: str,
+        actor: str,
+        payload: dict[str, Any] | None,
+        model_version: str | None,
+        prompt_version: str | None,
+        created_at: str,
+    ) -> str:
+        """Deterministic SHA-256 event hash over canonical event fields."""
+        return hashlib.sha256(cls._event_canonical_bytes(case_id, event_type, actor, payload, model_version, prompt_version, created_at)).hexdigest()
 
     def upsert_exceptions(self, records: list[ExceptionRecord]) -> None:
         with closing(self._connect()) as conn, conn:
@@ -145,27 +190,40 @@ class SQLiteRepository:
         model_version: str | None = None,
         prompt_version: str | None = None,
     ) -> CaseEvent:
-        ev = CaseEvent(
-            event_id=f"ev-{uuid.uuid4().hex[:12]}",
-            case_id=case_id,
-            event_type=event_type,
-            actor=actor,
-            payload=payload or {},
-            model_version=model_version,
-            prompt_version=prompt_version,
-            created_at=datetime.now(UTC),
-        )
+        payload = payload or {}
+        now = datetime.now(UTC)
         with closing(self._connect()) as conn, conn:
+            prev_row = conn.execute(
+                "SELECT event_hash FROM case_events WHERE case_id = ? ORDER BY seq DESC LIMIT 1",
+                (case_id,),
+            ).fetchone()
+            prev_hash = prev_row[0] if prev_row else None
+            event_hash = self.compute_event_hash(
+                case_id, event_type, actor, payload, model_version, prompt_version, now.isoformat()
+            )
+            ev = CaseEvent(
+                event_id=f"ev-{uuid.uuid4().hex[:12]}",
+                case_id=case_id,
+                event_type=event_type,
+                actor=actor,
+                payload=payload,
+                model_version=model_version,
+                prompt_version=prompt_version,
+                created_at=now,
+                event_hash=event_hash,
+                prev_hash=prev_hash,
+            )
             conn.execute(
                 """
                 INSERT INTO case_events
-                (event_id, case_id, event_type, actor, payload_json, model_version, prompt_version, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (event_id, case_id, event_type, actor, payload_json, model_version, prompt_version, created_at, event_hash, prev_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ev.event_id, ev.case_id, ev.event_type, ev.actor,
                     json.dumps(ev.payload, sort_keys=True, default=str),
                     ev.model_version, ev.prompt_version, ev.created_at.isoformat(),
+                    ev.event_hash, ev.prev_hash,
                 ),
             )
         return ev
@@ -174,7 +232,7 @@ class SQLiteRepository:
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 """
-                SELECT event_id, case_id, event_type, actor, payload_json, model_version, prompt_version, created_at
+                SELECT event_id, case_id, event_type, actor, payload_json, model_version, prompt_version, created_at, event_hash, prev_hash
                 FROM case_events WHERE case_id = ? ORDER BY seq ASC
                 """,
                 (case_id,),
@@ -189,9 +247,68 @@ class SQLiteRepository:
                 model_version=r[5],
                 prompt_version=r[6],
                 created_at=datetime.fromisoformat(r[7]),
+                event_hash=r[8],
+                prev_hash=r[9],
             )
             for r in rows
         ]
+
+    def verify_event_chain(self, case_id: str | None = None) -> dict[str, Any]:
+        """Verify the SHA-256 hash chain over case_events.
+
+        Returns {valid, checked, first_broken_seq, reason}. A broken link means
+        either the stored event_hash was recomputed differently (tampered payload)
+        or prev_hash does not link to the previous event's event_hash.
+        """
+        with closing(self._connect()) as conn:
+            if case_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT seq, case_id, event_type, actor, payload_json, model_version, prompt_version, created_at, prev_hash, event_hash
+                    FROM case_events WHERE case_id = ? ORDER BY seq ASC
+                    """,
+                    (case_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT seq, case_id, event_type, actor, payload_json, model_version, prompt_version, created_at, prev_hash, event_hash
+                    FROM case_events ORDER BY case_id, seq ASC
+                    """,
+                ).fetchall()
+        checked = len(rows)
+        prev_by_case: dict[str, str | None] = {}
+        for row in rows:
+            seq = row[0]
+            cid = row[1]
+            if cid not in prev_by_case:
+                prev_by_case[cid] = None
+            prev = prev_by_case[cid]
+            stored_prev = row[8]
+            stored_hash = row[9]
+            try:
+                payload = json.loads(row[4])
+            except (TypeError, ValueError):
+                payload = None
+            expected_hash = self.compute_event_hash(
+                cid, row[2], row[3], payload, row[5], row[6], row[7]
+            )
+            if stored_hash != expected_hash:
+                return {
+                    "valid": False,
+                    "checked": checked,
+                    "first_broken_seq": seq,
+                    "reason": f"event_hash mismatch at seq {seq}: stored content does not match canonical hash",
+                }
+            if stored_prev != prev:
+                return {
+                    "valid": False,
+                    "checked": checked,
+                    "first_broken_seq": seq,
+                    "reason": f"prev_hash chain break at seq {seq}",
+                }
+            prev_by_case[cid] = stored_hash
+        return {"valid": True, "checked": checked, "first_broken_seq": None, "reason": None}
 
     def get_execution_by_key(self, idempotency_key: str) -> ExecutionRecord | None:
         with closing(self._connect()) as conn:

@@ -12,6 +12,8 @@ export const state = {
   activeTab: "investigation",
   showRaw: false,
   backend: "ready",
+  repairDiff: null,
+  auditVerify: null,
 
   // studio
   customCases: [],

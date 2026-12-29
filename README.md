@@ -105,13 +105,18 @@ All custom cases are synthetic, scripted-mode only, and excluded from the frozen
 | `POST /v1/dataset/generate` `{seed?: int}` | maker | Explicitly regenerate & reload the seeded corpus (persisted custom cases stay investigable) |
 | `POST /v1/cases/{case_id}/investigate` | any authenticated | Run deterministic gate + bounded workflow for seeded or custom exceptions (clean cases → 409) |
 | `GET /v1/cases/{case_id}/repair-diff` | any authenticated | Proposal-hash-bound before/after repair diff (`case_id`, `version`, `proposal_hash`, `template_id`, `changes`); 404 if no proposal |
+| `GET /v1/cases/{case_id}/audit-verify` | any authenticated | Hash-chained audit verification report (`case_id`, `valid`, `checked`, `first_broken_seq`, `reason`) over the append-only `case_events` SHA-256 chain |
 | `POST /v1/cases/{case_id}/decision` | checker (`If-Match`) | Approve/edit (idempotent simulated execution), reject, or escalate |
 
 ### Execution adapters, ISO 20022 validation, and investigation transparency
 
 - **`ExecutionAdapter` modes (`tools/executor.py`):** `mock` (default, `APPLIED_MOCK`), `sandbox` (`SANDBOX_SIMULATED`), and a disabled-by-default `production` placeholder. All non-production adapters are **simulated** and never touch real payment rails; production is blocked with `403` unless `EXC_ENABLE_PROD_EXECUTION=true` is set explicitly, and even then no live rail integration exists in this portfolio build.
 - **Strict ISO 20022 checks:** exact namespace/root validation for `pacs.008`, `pacs.002`, `camt.056`, and `pacs.004` (payment return); strict `Decimal` amount validation rejecting negative/zero/non-finite/excess-precision amounts against ISO 4217 minor units; engine-layer UUIDv4 UETR format checks; duplicate message-ID detection and cross-message consistency checks (`original_msg_id` presence and UETR agreement) with deterministic `NEEDS_MANUAL` findings.
-- **Structured findings:** `MatchResult.findings` carries deterministic `InvestigationFinding` records (`matched`, `mismatched`, `missing_evidence`, `evidence_refs`, `reason_code`, `confidence`) without altering existing exception codes or eval-gate thresholds.
+- **Structured findings:** `MatchResult.findings` carries deterministic `InvestigationFinding` records (`matched`, `mismatched`, `missing_evidence`, `evidence_refs`, `reason_code`, `confidence`) without altering existing exception codes or eval-gate thresholds. The compact findings summary is recorded in the `workflow_completed` audit event payload on every investigation.
+
+- **Hash-chained tamper-evident audit trail:** every `case_events` row carries a deterministic SHA-256 `event_hash` over canonical JSON of `(case_id, event_type, actor, payload, model_version, prompt_version, created_at)` chained via `prev_hash` to the previous event of the same case. Additive nullable columns plus a safe migration check in `SQLiteRepository.__init__` keep existing SQLite files readable; the append-only UPDATE/DELETE triggers are preserved. `GET /v1/cases/{case_id}/audit-verify` returns `{valid, checked, first_broken_seq, reason}` so reviewers can detect tampered or re-linked events.
+
+- **Reviewer UI:** the case detail view renders a Before/After Repair Diff table (`Field`, `Original`, `Proposed`, `Evidence Ref`, `Reason`) with a shortened `proposal_hash` badge (full hash in `title`), an Audit Chain Status indicator (`Verified` / `Broken` / `Unavailable`) backed by `/audit-verify`, and an explicit `SIMULATED` label whenever execution status is `APPLIED_MOCK` or `SANDBOX_SIMULATED`. All untrusted fields are rendered via `textContent`-style escaping (`esc()`) — zero XSS from untrusted payment fields.
 
 
 ---

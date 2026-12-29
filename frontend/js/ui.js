@@ -1,7 +1,7 @@
 /* UI rendering — workspace (queue, case detail) */
 
 import { state, setRole } from "./state.js";
-import { api, esc, fmtLabel, fmtEur } from "./api.js";
+import { api, esc, fmtLabel, fmtEur, shortHash, fetchRepairDiff, fetchAuditVerify } from "./api.js";
 
 let toastTimer = null;
 export function toast(msg, type = "info") {
@@ -74,6 +74,20 @@ async function investigate(caseId) {
     state.etag = res.etag;
     const evRes = await api(`/v1/cases/${encodeURIComponent(caseId)}/events`);
     state.events = evRes.data;
+    state.repairDiff = null;
+    state.auditVerify = null;
+    try {
+      const rd = await fetchRepairDiff(caseId);
+      state.repairDiff = rd.data;
+    } catch (_) {
+      state.repairDiff = null;
+    }
+    try {
+      const av = await fetchAuditVerify(caseId);
+      state.auditVerify = av.data;
+    } catch (_) {
+      state.auditVerify = null;
+    }
     renderQueue();
     renderDetail();
     toast(`Investigated ${caseId} (${res.data.state})`, "success");
@@ -136,12 +150,15 @@ export function renderInvestigationTab(c) {
       <div class="info-card">
         <h3>Mock Execution Receipt</h3>
         ${renderKV(c.execution)}
+        ${renderExecutionLabel(c.execution)}
       </div>
     </div>
     <div style="margin-top:14px">
       <button class="btn secondary sm" id="toggleRawBtn">${state.showRaw ? "Hide raw JSON" : "Show raw JSON"}</button>
       ${state.showRaw ? `<pre>${esc(JSON.stringify({ root_cause: c.root_cause, repair: c.repair, validation: c.validation, execution: c.execution }, null, 2))}</pre>` : ""}
     </div>
+    ${renderRepairDiff(state.repairDiff)}
+    <div style="margin-top:10px">${renderAuditStatus(state.auditVerify)}</div>
   `;
 }
 
@@ -185,9 +202,47 @@ export function renderXmlTab(c) {
   `;
 }
 
+export function renderExecutionLabel(exec) {
+  if (!exec) return ``;
+  const simulated = exec.status === "APPLIED_MOCK" || exec.status === "SANDBOX_SIMULATED";
+  return `
+    <div style="margin-top:6px">
+      <span class="pill mono">${esc(exec.status)}</span>
+      ${simulated ? `<span class="pill sim">SIMULATED — mock/sandbox only, no live rail</span>` : ""}
+    </div>`;
+}
+
+export function renderRepairDiff(diff) {
+  if (!diff) return `<div class="muted" style="margin-top:14px">No repair proposal bound to this case.</div>`;
+  const rows = (diff.changes || []).map((r) => `
+    <tr>
+      <td>${esc(r.field)}</td>
+      <td>${esc(r.original ?? "—")}</td>
+      <td>${esc(r.proposed ?? "—")}</td>
+      <td class="mono">${esc(r.source_ref ?? "—")}</td>
+      <td>${esc(r.reason ?? "—")}</td>
+    </tr>`).join("");
+  return `
+    <div style="margin-top:14px">
+      <strong>Before / After Repair Diff</strong>
+      <span class="pill mono hash-badge" title="${esc(diff.proposal_hash ?? "")}">proposal_hash ${shortHash(diff.proposal_hash)}</span>
+      <span class="xs mono">template: ${esc(diff.template_id ?? "")} · version: ${esc(diff.version ?? "")}</span>
+      <table class="diff-table">
+        <thead><tr><th>Field</th><th>Original</th><th>Proposed</th><th>Evidence Ref</th><th>Reason</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+export function renderAuditStatus(verify) {
+  const verified = verify && verify.valid === true;
+  return `
+    <span class="pill ${verified ? "ok" : "warn"}${verify ? "" : " muted"}">${verified ? "Audit Chain: Verified" : verify ? "Audit Chain: Broken" : "Audit Chain: Unavailable"}</span>
+    ${verify ? ` <span class="xs mono">${esc(verify.checked)} event(s) checked</span>` : ""}`;
+}
+
 export function renderAuditTab() {
   const events = state.events || [];
-  if (!events.length) return `<div class="muted">No audit events recorded yet.</div>`;
   return `
     <h3 style="margin-bottom:12px">Append-Only Case Events (${events.length})</h3>
     <div class="timeline">
@@ -223,6 +278,7 @@ export function renderDetail() {
           <span class="pill">LLM Calls: ${esc(c.llm_calls_used ?? 0)}</span>
           ${c.escalation_reason ? `<span class="pill warn">Escalation: ${esc(c.escalation_reason)}</span>` : ""}
           ${c.is_custom ? `<span class="pill custom">CUSTOM</span>` : ""}
+          ${renderAuditStatus(state.auditVerify)}
         </div>
       </div>
       <div class="xs">Active role: <strong>${state.role === "maker" ? "Maker" : "Checker"}</strong></div>

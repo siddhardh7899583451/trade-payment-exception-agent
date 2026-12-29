@@ -37,3 +37,12 @@ export function fmtEur(n) {
   if (Number.isNaN(num)) return String(n ?? "—");
   return new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(num);
 }
+export function shortHash(h) {
+  return h ? `${String(h).slice(0, 12)}…` : "—";
+}
+export async function fetchRepairDiff(caseId) {
+  return api(`/v1/cases/${encodeURIComponent(caseId)}/repair-diff`);
+}
+export async function fetchAuditVerify(caseId) {
+  return api(`/v1/cases/${encodeURIComponent(caseId)}/audit-verify`);
+}

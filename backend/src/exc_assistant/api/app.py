@@ -493,9 +493,21 @@ def create_app(
         custom = custom_repo.get_case(case_id)
         if custom is not None:
             custom_repo.save_case({**custom, "investigated": True, "updated_at": _iso_now()})
+        findings_summary = [
+            {
+                "rule_id": f.rule_id,
+                "category": f.category.value,
+                "status": f.status.value,
+                "reason_code": f.reason_code.value,
+                "summary": f.summary,
+                "confidence": str(f.confidence),
+                "evidence_refs": [r.ref for r in f.evidence_refs],
+            }
+            for f in match.findings
+        ]
         repo.append_event(
             case_id, "workflow_completed", actor.actor_id,
-            {"state": state.state.value, "llm_calls": state.llm_calls_used, "backend": run.backend},
+            {"state": state.state.value, "llm_calls": state.llm_calls_used, "backend": run.backend, "findings_summary": findings_summary},
             model_version="scripted-deterministic-v1",
         )
         return Response(
@@ -605,6 +617,16 @@ def create_app(
             "template_id": state.repair.template_id.value,
             "changes": rows,
         }
+
+    @app.get("/v1/cases/{case_id}/audit-verify")
+    def get_audit_verify(case_id: str, actor: Actor = Depends(get_actor)):
+        state = repo.get_case(case_id)
+        if state is None:
+            return problem_response(404, "case_not_found", "Not Found", f"Case {case_id} not found")
+        if not isinstance(repo, SQLiteRepository):
+            return problem_response(500, "audit_verify_unavailable", "Internal Error", "audit-verify requires SQLite storage")
+        report = repo.verify_event_chain(case_id)
+        return {"case_id": case_id, **report}
 
     @app.get("/v1/cases/{case_id}/artifact")
     def get_artifact(case_id: str, _: Actor = Depends(get_actor)):

@@ -17,6 +17,18 @@ class CaseEvent(BaseModel):
     model_version: str | None = None
     prompt_version: str | None = None
     created_at: datetime
+    event_hash: str | None = None
+    prev_hash: str | None = None
+
+
+class ChainVerifyResult(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    case_id: str | None
+    valid: bool
+    checked: int
+    first_broken_seq: int | None
+    reason: str | None
 
 
 class EvalMetricRow(BaseModel):
