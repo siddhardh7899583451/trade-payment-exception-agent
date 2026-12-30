@@ -628,6 +628,32 @@ def create_app(
         report = repo.verify_event_chain(case_id)
         return {"case_id": case_id, **report}
 
+    @app.get("/v1/analytics")
+    def get_analytics(_: Actor = Depends(get_actor)):
+        if not isinstance(repo, SQLiteRepository):
+            return problem_response(500, "analytics_unavailable", "Internal Error", "analytics requires SQLite storage")
+        return repo.get_analytics()
+
+    @app.get("/v1/findings")
+    def list_findings(
+        status: str | None = None,
+        rule_id: str | None = None,
+        category: str | None = None,
+        case_id: str | None = None,
+        limit: int = 200,
+        _: Actor = Depends(get_actor),
+    ):
+        if not isinstance(repo, SQLiteRepository):
+            return problem_response(500, "findings_unavailable", "Internal Error", "findings requires SQLite storage")
+        items = repo.list_findings(
+            status=status,
+            rule_id=rule_id,
+            category=category,
+            case_id=case_id,
+            limit=limit,
+        )
+        return {"count": len(items), "findings": items}
+
     @app.get("/v1/cases/{case_id}/artifact")
     def get_artifact(case_id: str, _: Actor = Depends(get_actor)):
         state = repo.get_case(case_id)

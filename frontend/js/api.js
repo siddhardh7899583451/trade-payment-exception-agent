@@ -46,3 +46,16 @@ export async function fetchRepairDiff(caseId) {
 export async function fetchAuditVerify(caseId) {
   return api(`/v1/cases/${encodeURIComponent(caseId)}/audit-verify`);
 }
+export async function fetchAnalytics() {
+  return api("/v1/analytics");
+}
+export async function fetchFindings(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      params.set(k, String(v).trim());
+    }
+  }
+  const qs = params.toString();
+  return api(qs ? `/v1/findings?${qs}` : "/v1/findings");
+}
