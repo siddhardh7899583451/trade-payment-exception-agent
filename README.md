@@ -4,7 +4,7 @@
 
 A synthetic-data, multi-module GenAI/Agentic AI portfolio project demonstrating how to separate **exact financial reconciliation** from **bounded AI investigation** and **human-gated execution** across SWIFT MT (`MT103`, `MT202`) and ISO 20022 (`pacs.008`, `pacs.002`, `camt.056`) fixtures.
 
-**Stage:** **COMPLETE (local offline/scripted/robustness scope) + local live-LLM evaluation runs** — 94/94 tests pass (3 opt-in PostgreSQL mirror tests skip), all 3 offline hard-gate evals pass, live-LLM workflow evals ran against a local 3B model and honestly report **gate FAIL** (see `docs/eval-results/live.md` and `docs/eval-results/live-qwen25-3b.md`; `ref of` sanitizer and `inst:` currency extraction fixes applied), live `uvicorn` HTTP smoke probe verified, zero-build web console at `GET /` (served from `frontend/`).
+**Stage:** Local offline/scripted/robustness suite passing (`105` passed, `3` opt-in PostgreSQL mirror tests skipped), all 3 offline hard-gate evals passing, zero-build web console at `GET /`. Live-LLM evals ran against a local 3B model and report **gate FAIL** (see `docs/eval-results/live.md`).
 
 ---
 
@@ -81,7 +81,7 @@ Default local demo bearer tokens (from `.env.example`): `dev-maker-token` (maker
 trade-payment-exception-agent/
   backend/
     src/exc_assistant/     # FastAPI, ingest, engine, workflow, fixtures, custom case builder, eval
-    tests/                 # 94 pytest checks (unit, eval gates, custom-case API/UI, live-adapter & prod API guards, repair-diff, ISO 20022 hardening, findings) + 3 opt-in PostgreSQL mirror tests
+    tests/                 # 105 pytest checks (unit, eval gates, custom-case API/UI, live-adapter & prod guards, repair-diff, ISO 20022 hardening, findings, audit-chain, analytics, export) + 3 opt-in PostgreSQL mirror tests
     pyproject.toml
     requirements.txt
   frontend/
@@ -106,6 +106,10 @@ All custom cases are synthetic, scripted-mode only, and excluded from the frozen
 | `POST /v1/cases/{case_id}/investigate` | any authenticated | Run deterministic gate + bounded workflow for seeded or custom exceptions (clean cases → 409) |
 | `GET /v1/cases/{case_id}/repair-diff` | any authenticated | Proposal-hash-bound before/after repair diff (`case_id`, `version`, `proposal_hash`, `template_id`, `changes`); 404 if no proposal |
 | `GET /v1/cases/{case_id}/audit-verify` | any authenticated | Hash-chained audit verification report (`case_id`, `valid`, `checked`, `first_broken_seq`, `reason`) over the append-only `case_events` SHA-256 chain |
+| `GET /v1/analytics` | any authenticated | SLA/cutoff buckets (`<=2h`, `2-8h`, `8-24h`, `>24h`), EUR exposure, severity/category/case-state counts, and audit chain status |
+| `GET /v1/findings` | any authenticated | Query structured findings recorded in `workflow_completed` events by `status`, `rule_id`, `category`, `case_id`, and `limit` |
+| `GET /v1/export/findings.csv` | any authenticated | Formula-safe RFC-4180 CSV export of filtered findings |
+| `GET /v1/cases/{case_id}/export` | any authenticated | Tamper-evident JSON audit bundle (`case_state`, `proposal_hash`, `repair_diff`, `findings`, `events`, `audit_verify`) |
 | `POST /v1/cases/{case_id}/decision` | checker (`If-Match`) | Approve/edit (idempotent simulated execution), reject, or escalate |
 
 ### Execution adapters, ISO 20022 validation, and investigation transparency
@@ -116,7 +120,7 @@ All custom cases are synthetic, scripted-mode only, and excluded from the frozen
 
 - **Hash-chained tamper-evident audit trail:** every `case_events` row carries a deterministic SHA-256 `event_hash` over canonical JSON of `(case_id, event_type, actor, payload, model_version, prompt_version, created_at)` chained via `prev_hash` to the previous event of the same case. Additive nullable columns plus a safe migration check in `SQLiteRepository.__init__` keep existing SQLite files readable; the append-only UPDATE/DELETE triggers are preserved. `GET /v1/cases/{case_id}/audit-verify` returns `{valid, checked, first_broken_seq, reason}` so reviewers can detect tampered or re-linked events.
 
-- **Reviewer UI:** the case detail view renders a Before/After Repair Diff table (`Field`, `Original`, `Proposed`, `Evidence Ref`, `Reason`) with a shortened `proposal_hash` badge (full hash in `title`), an Audit Chain Status indicator (`Verified` / `Broken` / `Unavailable`) backed by `/audit-verify`, and an explicit `SIMULATED` label whenever execution status is `APPLIED_MOCK` or `SANDBOX_SIMULATED`. All untrusted fields are rendered via `textContent`-style escaping (`esc()`) — zero XSS from untrusted payment fields.
+- **Reviewer UI:** the case detail view renders a Before/After Repair Diff table (`Field`, `Original`, `Proposed`, `Evidence Ref`, `Reason`) with a shortened `proposal_hash` badge (full hash in `title`), an Audit Chain Status indicator (`Verified` / `Broken` / `Unavailable`) backed by `/audit-verify`, an **SLA & Findings** tab backed by `/v1/analytics` and `/v1/findings`, and an explicit `SIMULATED` label whenever execution status is `APPLIED_MOCK` or `SANDBOX_SIMULATED`. All untrusted fields are escaped via `esc()`.
 
 
 ---
