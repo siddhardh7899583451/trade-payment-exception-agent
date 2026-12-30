@@ -25,6 +25,7 @@
         <a class="top-link" href="#workspace" data-tab="workspace">Workspace</a>
         <a class="top-link" href="#studio" data-tab="studio">Fake Data Studio</a>
         <a class="top-link" href="/docs" target="_blank" rel="noopener">API Docs &rarr;</a>
+        <button type="button" class="top-link guide-trigger" id="guideBtn" aria-haspopup="dialog" aria-controls="guideModal">? Guide</button>
       </nav>
     </div>
   </header>
@@ -191,6 +192,37 @@
       </div>
     </section>
   </main>
+
+  <div id="guideModal" class="guide-backdrop" hidden>
+    <div class="guide-dialog" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+      <div class="guide-header">
+        <h2 id="guideModalTitle">Quick Guide: Payment Exception Console</h2>
+        <button type="button" class="btn secondary sm" id="guideCloseBtn" aria-label="Close guide">Close</button>
+      </div>
+      <div class="guide-body">
+        <section>
+          <h3>What am I looking at?</h3>
+          <p>This app catches mistakes in fake bank transfers and shows proposed fixes before any money moves. Everything stays on this laptop and uses practice data.</p>
+        </section>
+        <section>
+          <h3>Try it in 3 clicks</h3>
+          <ol class="guide-steps">
+            <li>Click <strong>Reconcile Batch (126 Cases)</strong> to separate clean transfers from problem transfers.</li>
+            <li>Click any queued item to inspect the Before/After repair table and the <strong>SLA &amp; Findings</strong> tab.</li>
+            <li>Switch to <strong>Checker</strong> and click <strong>Approve &amp; Execute (Mock)</strong>. Look for the SIMULATED badge confirming nothing left this laptop.</li>
+          </ol>
+        </section>
+        <section>
+          <h3>Badge color legend</h3>
+          <div class="guide-legend">
+            <div><span class="pill ok">Green</span> Passed, resolved, executed (mock), or audit chain verified.</div>
+            <div><span class="pill HIGH">Yellow</span> Needs human review, escalated, or high priority.</div>
+            <div><span class="pill CRITICAL">Red</span> Critical problem, failed rule, or rejected case.</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
 

@@ -7,7 +7,30 @@ import * as studio from "./studio.js";
 
 window.appState = state;
 
+function wireGuideModal() {
+  const guideBtn = document.getElementById("guideBtn");
+  const guideModal = document.getElementById("guideModal");
+  const guideCloseBtn = document.getElementById("guideCloseBtn");
+  if (!guideBtn || !guideModal || !guideCloseBtn) return;
+  const closeGuide = () => {
+    guideModal.hidden = true;
+    guideBtn.focus();
+  };
+  guideBtn.onclick = () => {
+    guideModal.hidden = false;
+    guideCloseBtn.focus();
+  };
+  guideCloseBtn.onclick = closeGuide;
+  guideModal.onclick = (e) => {
+    if (e.target === guideModal) closeGuide();
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !guideModal.hidden) closeGuide();
+  });
+}
+
 async function init() {
+  wireGuideModal();
   // Health + existing queue
   try {
     const { data } = await api("/health");
