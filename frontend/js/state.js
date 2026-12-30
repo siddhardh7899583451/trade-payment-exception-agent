@@ -14,6 +14,9 @@ export const state = {
   backend: "ready",
   repairDiff: null,
   auditVerify: null,
+  analytics: null,
+  findings: [],
+  findingsFilters: { status: "", rule_id: "", category: "" },
 
   // studio
   customCases: [],

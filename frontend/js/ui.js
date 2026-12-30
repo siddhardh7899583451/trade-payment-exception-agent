@@ -1,7 +1,7 @@
 /* UI rendering — workspace (queue, case detail) */
 
 import { state, setRole } from "./state.js";
-import { api, esc, fmtLabel, fmtEur, shortHash, fetchRepairDiff, fetchAuditVerify } from "./api.js";
+import { api, esc, fmtLabel, fmtEur, shortHash, fetchRepairDiff, fetchAuditVerify, fetchAnalytics, fetchFindings } from "./api.js";
 
 let toastTimer = null;
 export function toast(msg, type = "info") {
@@ -87,6 +87,18 @@ async function investigate(caseId) {
       state.auditVerify = av.data;
     } catch (_) {
       state.auditVerify = null;
+    }
+    try {
+      const an = await fetchAnalytics();
+      state.analytics = an.data;
+    } catch (_) {
+      state.analytics = null;
+    }
+    try {
+      const fn = await fetchFindings({ ...state.findingsFilters, case_id: caseId });
+      state.findings = fn.data?.findings || [];
+    } catch (_) {
+      state.findings = [];
     }
     renderQueue();
     renderDetail();
@@ -259,6 +271,61 @@ export function renderAuditTab() {
   `;
 }
 
+export function renderAnalyticsFindingsTab(c) {
+  const a = state.analytics;
+  const buckets = a?.sla_buckets || {};
+  const rows = state.findings || [];
+  const f = state.findingsFilters || {};
+  return `
+    <h3 style="margin-bottom:8px">SLA &amp; Exposure Snapshot</h3>
+    ${a ? `
+      <div class="sla-grid">
+        <div class="sla-card"><div class="sla-label">Open Exceptions</div><div class="sla-val">${esc(a.open_exceptions)}</div></div>
+        <div class="sla-card"><div class="sla-label">EUR Exposure</div><div class="sla-val">${esc(fmtEur(a.total_eur_equivalent))}</div></div>
+        <div class="sla-card"><div class="sla-label">Critical (&le; 2h)</div><div class="sla-val">${esc(buckets.critical_lte_2h ?? 0)}</div></div>
+        <div class="sla-card"><div class="sla-label">Urgent (2–8h)</div><div class="sla-val">${esc(buckets.urgent_2h_to_8h ?? 0)}</div></div>
+      </div>
+      <div class="xs" style="margin-bottom:12px">
+        Standard (8–24h): <strong>${esc(buckets.standard_8h_to_24h ?? 0)}</strong> ·
+        Extended (&gt;24h): <strong>${esc(buckets.extended_gt_24h ?? 0)}</strong> ·
+        Investigated: <strong>${esc(a.investigated_cases)}</strong> ·
+        Audit Events: <strong>${esc(a.audit_events)}</strong>
+        (${a.audit_chain_valid ? "chain verified" : "chain broken"})
+      </div>
+    ` : `<div class="muted" style="margin-bottom:12px">Analytics unavailable.</div>`}
+    <h3 style="margin:10px 0 4px">Queryable Findings History</h3>
+    <div class="filter-bar">
+      <select id="findingsStatus">
+        <option value="" ${!f.status ? "selected" : ""}>All statuses</option>
+        <option value="FAIL" ${f.status === "FAIL" ? "selected" : ""}>FAIL</option>
+        <option value="PASS" ${f.status === "PASS" ? "selected" : ""}>PASS</option>
+        <option value="UNKNOWN" ${f.status === "UNKNOWN" ? "selected" : ""}>UNKNOWN</option>
+      </select>
+      <input type="text" id="findingsRule" placeholder="Rule ID (e.g. PAY-AMT-01)" value="${esc(f.rule_id || "")}">
+      <select id="findingsCategory">
+        <option value="" ${!f.category ? "selected" : ""}>All categories</option>
+        <option value="payment" ${f.category === "payment" ? "selected" : ""}>payment</option>
+        <option value="trade" ${f.category === "trade" ? "selected" : ""}>trade</option>
+      </select>
+      <button class="btn secondary sm" id="applyFindingsFilter">Filter</button>
+    </div>
+    <table class="diff-table">
+      <thead><tr><th>Case</th><th>Rule</th><th>Category</th><th>Status</th><th>Reason</th><th>Summary</th></tr></thead>
+      <tbody>
+        ${rows.length ? rows.map((r) => `
+          <tr>
+            <td class="mono">${esc(r.case_id)}</td>
+            <td class="mono">${esc(r.rule_id)}</td>
+            <td>${esc(r.category)}</td>
+            <td><span class="pill ${esc(r.status)}">${esc(r.status)}</span></td>
+            <td class="xs mono">${esc(r.reason_code || "—")}</td>
+            <td>${esc(r.summary || "—")}</td>
+          </tr>`).join("") : `<tr><td colspan="6" class="muted">No findings match the current filter for ${esc(c.case_id)}.</td></tr>`}
+      </tbody>
+    </table>
+  `;
+}
+
 export function renderDetail() {
   const c = state.selectedCase;
   if (!c) return;
@@ -266,6 +333,7 @@ export function renderDetail() {
   if (state.activeTab === "investigation") tabHtml = renderInvestigationTab(c);
   else if (state.activeTab === "draft") tabHtml = renderDraftTab(c);
   else if (state.activeTab === "xml") tabHtml = renderXmlTab(c);
+  else if (state.activeTab === "findings") tabHtml = renderAnalyticsFindingsTab(c);
   else tabHtml = renderAuditTab();
 
   document.getElementById("detailCard").innerHTML = `
@@ -308,6 +376,7 @@ export function renderDetail() {
       <button class="tab-btn ${state.activeTab === "investigation" ? "active" : ""}" data-tab="investigation">Investigation &amp; Repair</button>
       <button class="tab-btn ${state.activeTab === "draft" ? "active" : ""}" data-tab="draft">Draft Message${c.draft ? " ●" : ""}</button>
       <button class="tab-btn ${state.activeTab === "xml" ? "active" : ""}" data-tab="xml">XML Artifact${c.validation?.artifact_xml ? " ●" : ""}</button>
+      <button class="tab-btn ${state.activeTab === "findings" ? "active" : ""}" data-tab="findings">SLA &amp; Findings</button>
       <button class="tab-btn ${state.activeTab === "audit" ? "active" : ""}" data-tab="audit">Audit Trail (${state.events.length})</button>
     </div>
 
@@ -336,6 +405,20 @@ export function renderDetail() {
     a.download = `${c.case_id}.xml`;
     a.click();
     URL.revokeObjectURL(a.href);
+  };
+  const applyFindingsFilter = document.getElementById("applyFindingsFilter"); if (applyFindingsFilter) applyFindingsFilter.onclick = async () => {
+    state.findingsFilters = {
+      status: document.getElementById("findingsStatus")?.value || "",
+      rule_id: (document.getElementById("findingsRule")?.value || "").trim(),
+      category: document.getElementById("findingsCategory")?.value || "",
+    };
+    try {
+      const fn = await fetchFindings({ ...state.findingsFilters, case_id: c.case_id });
+      state.findings = fn.data?.findings || [];
+      renderDetail();
+    } catch (err) {
+      toast(err.message, "error");
+    }
   };
 }
 
