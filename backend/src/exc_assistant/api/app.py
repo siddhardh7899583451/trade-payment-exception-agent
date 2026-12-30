@@ -654,6 +654,79 @@ def create_app(
         )
         return {"count": len(items), "findings": items}
 
+    @app.get("/v1/export/findings.csv")
+    def export_findings_csv(
+        status: str | None = None,
+        rule_id: str | None = None,
+        category: str | None = None,
+        case_id: str | None = None,
+        limit: int = 500,
+        _: Actor = Depends(get_actor),
+    ):
+        import csv
+        import io
+
+        if not isinstance(repo, SQLiteRepository):
+            return problem_response(500, "export_unavailable", "Internal Error", "CSV export requires SQLite storage")
+        items = repo.list_findings(status=status, rule_id=rule_id, category=category, case_id=case_id, limit=limit)
+
+        def _csv_safe(val: object) -> str:
+            text = "" if val is None else str(val)
+            return f"'{text}" if text and text[0] in ("=", "+", "-", "@", "\t", "\r") else text
+
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["case_id", "state", "recorded_at", "rule_id", "category", "status", "reason_code", "summary", "confidence", "evidence_refs"])
+        for row in items:
+            refs = "; ".join(str(r) for r in (row.get("evidence_refs") or []))
+            writer.writerow([
+                _csv_safe(row.get("case_id")),
+                _csv_safe(row.get("state")),
+                _csv_safe(row.get("recorded_at")),
+                _csv_safe(row.get("rule_id")),
+                _csv_safe(row.get("category")),
+                _csv_safe(row.get("status")),
+                _csv_safe(row.get("reason_code")),
+                _csv_safe(row.get("summary")),
+                _csv_safe(row.get("confidence")),
+                _csv_safe(refs),
+            ])
+        return PlainTextResponse(
+            content=buf.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="findings.csv"'},
+        )
+
+    @app.get("/v1/cases/{case_id}/export")
+    def export_case_bundle(case_id: str, _: Actor = Depends(get_actor)):
+        """Export a single tamper-evident JSON audit bundle for a case."""
+        state = repo.get_case(case_id)
+        if state is None:
+            return problem_response(404, "case_not_found", "Not Found", f"Case {case_id} not found")
+        events = [e.model_dump(mode="json") for e in repo.list_events(case_id)]
+        audit_check = repo.verify_event_chain(case_id) if isinstance(repo, SQLiteRepository) else None
+        findings = repo.list_findings(case_id=case_id, limit=500) if isinstance(repo, SQLiteRepository) else []
+        bundle = bundles_by_id.get(case_id)
+        repair_diff = (
+            {
+                "proposal_hash": compute_proposal_hash(state),
+                "template_id": state.repair.template_id.value,
+                "changes": build_repair_diff(state.repair, state.evidence_pack, bundle),
+            }
+            if state.repair is not None and state.evidence_pack is not None
+            else None
+        )
+        return {
+            "case_id": case_id,
+            "exported_at": _iso_now(),
+            "case_state": state.model_dump(mode="json"),
+            "proposal_hash": compute_proposal_hash(state),
+            "repair_diff": repair_diff,
+            "findings": findings,
+            "events": events,
+            "audit_verify": audit_check,
+        }
+
     @app.get("/v1/cases/{case_id}/artifact")
     def get_artifact(case_id: str, _: Actor = Depends(get_actor)):
         state = repo.get_case(case_id)
