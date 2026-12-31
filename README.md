@@ -8,6 +8,19 @@ A synthetic-data, multi-module GenAI/Agentic AI portfolio project demonstrating 
 
 ---
 
+## 🚀 30-Second Quickstart
+
+1. **Start everything:** double-click [`START_DEMO.bat`](../START_DEMO.bat) in the parent `INTERVIEW PROJECTS` folder. It checks Python, dependencies, and ports, builds the frozen corpus on first run, starts both apps, and opens the **Demo Hub**.
+2. **Open this console:** [http://127.0.0.1:8000/](http://127.0.0.1:8000/) (the KYC Desk is on [:8001](http://127.0.0.1:8001/)). The Hub shows live **Online/Offline** status and one-click scenario deep links.
+3. **Try the safety flow:** click **⚡ Reconcile 126 Cases**, open a queued exception, inspect the **Proposed fix** before/after table, then switch to **Checker** and click **Approve & Execute (Mock)**. Look for the **SIMULATED** badge — nothing leaves the laptop. The in-app **? Guide** and [2-minute guide](../demo/guide.html) help.
+4. **Stop cleanly:** double-click [`STOP_DEMO.bat`](../STOP_DEMO.bat).
+
+No Docker, API keys, or internet connection are required. The frozen benchmark stays at **126 cases (96 exceptions / 30 clean controls)**; cases you create in **Fake Data Studio** are custom practice data and are excluded from benchmark counts.
+
+> New in v2.0: URL-hash tabs, a case progress tracker, one-click role handoff, plain-English labels with **Technical details** disclosure, native date/currency/purpose inputs with inline validation, guided confirmation dialogs, light/dark + high-contrast themes, keyboard/ARIA improvements, and print-friendly Case Summary output.
+
+---
+
 ## Architecture (Multiple Connected Typed Modules)
 
 ```text

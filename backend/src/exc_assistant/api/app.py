@@ -7,14 +7,17 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from exc_assistant.api.auth import Actor, get_actor, validate_runtime_auth_config
-from exc_assistant.api.errors import problem_response
+from exc_assistant.api.errors import guidance_for, problem_response
 from exc_assistant.db.custom_case_repo import CustomCaseRepository
+
+APP_VERSION = "2.0.0"
 from exc_assistant.db.postgres_repo import (
     PostgresCheckpointer,
     PostgresCustomCaseRepository,
@@ -36,7 +39,7 @@ from exc_assistant.llm.scripted import ScriptedLLMClient
 from exc_assistant.models.enums import CaseState, DecisionOutcome
 from exc_assistant.models.labels import CaseBundle, CaseLabel
 from exc_assistant.models.workflow import HumanDecision
-from exc_assistant.paths import DATA_DIR, FRONTEND_DIR, XSD_DIR
+from exc_assistant.paths import DATA_DIR, FRONTEND_DIR, PROJECT_ROOT, XSD_DIR
 from exc_assistant.tools.executor import UnauthorizedExecutionError, get_execution_adapter
 from exc_assistant.workflow.checkpointer import SQLiteCheckpointer
 from exc_assistant.workflow.graph import ExceptionWorkflow
@@ -160,7 +163,18 @@ def create_app(
         checkpointer = SQLiteCheckpointer(sqlite_path)
         custom_repo = CustomCaseRepository(sqlite_path)
 
-    app = FastAPI(title="Trade & Payment Exception Assistant", version="0.1.0")
+    app = FastAPI(title="Trade & Payment Exception Assistant", version=APP_VERSION)
+
+    # The static Demo Hub is opened from file:// and polls /health cross-origin.
+    # The service binds to 127.0.0.1 and uses local dev bearer tokens; production
+    # deployments must restrict origins via a reverse proxy / environment policy.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     import json
     import logging
@@ -248,7 +262,25 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def validation_problem_handler(_, exc: RequestValidationError):
-        return problem_response(422, "validation_error", "Unprocessable Entity", str(exc.errors()))
+        field_errors: list[dict[str, str]] = []
+        for err in exc.errors():
+            loc = err.get("loc") or ()
+            field = ".".join(str(part) for part in loc if part not in ("body", "query", "path")) or "form"
+            field_errors.append({"field": field, "message": str(err.get("msg", "Invalid value"))})
+        if field_errors:
+            user_message = "Please correct: " + "; ".join(
+                f"{fe['field']} ({fe['message']})" for fe in field_errors[:3]
+            )
+        else:
+            user_message, _ = guidance_for(422, "validation_error")
+        return problem_response(
+            422,
+            "validation_error",
+            "Unprocessable Entity",
+            str(exc.errors()),
+            user_message=user_message,
+            extra={"field_errors": field_errors},
+        )
 
     @app.middleware("http")
     async def limit_payload_size(request: Request, call_next):
@@ -276,9 +308,55 @@ def create_app(
                 "<a href='/docs'>API Docs</a></body></html>"
             )
 
+    # --- Shared Demo Hub (read-only) + workflow doc ---------------------
+    demo_dir = PROJECT_ROOT.parent / "demo"
+    if demo_dir.is_dir():
+        app.mount("/hub", StaticFiles(directory=str(demo_dir), html=True), name="demo-hub")
+
+    @app.get("/workflows", response_class=HTMLResponse, include_in_schema=False)
+    def workflows_doc() -> HTMLResponse:
+        import html as _html
+
+        md_path = PROJECT_ROOT.parent / "PROJECT_WORKFLOWS.md"
+        try:
+            body = md_path.read_text(encoding="utf-8")
+        except OSError:
+            body = "Workflow document not found."
+        return HTMLResponse(
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "<title>Workflow diagrams · Payment Console</title>"
+            "<style>body{font:15px/1.6 Segoe UI,system-ui,sans-serif;max-width:920px;margin:0 auto;"
+            "padding:32px 20px;background:#0b1220;color:#e6eef8}pre{white-space:pre-wrap;word-break:break-word;"
+            "background:#131c2e;border:1px solid #28354f;border-radius:12px;padding:18px;color:#dbe7f5}"
+            "a{color:#38bdf8;font-weight:700}.bar{margin-bottom:16px}</style></head><body>"
+            "<div class='bar'><a href='/hub/'>← Back to Demo Hub</a> · <a href='/'>Payment Console</a></div>"
+            f"<pre>{_html.escape(body)}</pre></body></html>"
+        )
+
     @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "backend": workflow.backend, "storage": storage}
+    def health() -> dict:
+        db_status = "ok"
+        try:
+            repo.list_exceptions()
+        except Exception:
+            db_status = "error"
+        custom_count = 0
+        try:
+            custom_count = len(custom_repo.list_cases())
+        except Exception:
+            custom_count = 0
+        return {
+            "status": "ok",
+            "service": "trade-payment-exception-agent",
+            "app_version": APP_VERSION,
+            "backend": workflow.backend,
+            "storage": storage,
+            "seeded_count": len(bundles_by_id),
+            "benchmark_count": 126,
+            "custom_count": custom_count,
+            "db_status": db_status,
+        }
 
     @app.get("/ready")
     def ready() -> Response:

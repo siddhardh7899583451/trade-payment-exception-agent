@@ -1,5 +1,7 @@
 # 6–7 Minute Interview Demo Script
 
+> **Setup (v2.0):** double-click `START_DEMO.bat` in the workspace root; the Demo Hub shows live status and offers deep links (`?scenario=reconcile`, `?scenario=high-severity`). Stop with `STOP_DEMO.bat`. The UI now leads with plain-English labels — **Proposed fix**, **Tamper-proof history**, **Two-person approval** — while `ETag`/`If-Match`, `SHA-256`, `subset-XSD`, `BM25`, and `0 LLM calls` live inside **Technical details** disclosures for technical evaluators. The progress tracker and inline **Switch to Checker to Decide** banner make the human gate explicit.
+
 ## 0:00–0:30 — Frame the Problem
 "Trade breaks and rejected payments are investigated across trades, confirmations, SWIFT/ISO 20022 messages, SSIs, and calendars. Most matching is exact math — only investigating flagged exceptions needs AI. My rule is: **deterministic reconciliation; AI for investigation; humans for execution.**"
 
