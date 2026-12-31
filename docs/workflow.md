@@ -2,6 +2,8 @@
 
 See the [combined portfolio workflow diagram](../../PROJECT_WORKFLOWS.md#project-2--trade--payment-exception-assistant).
 
+![Trade & Payment Exception Assistant Workflow Diagram](workflow-diagram.svg)
+
 ```mermaid
 flowchart TD
   A[SWIFT MT / ISO 20022 messages] --> B[XXE-safe parse + subset XSD validation]
